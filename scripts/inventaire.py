@@ -184,6 +184,13 @@ CATEGORIES: list[tuple[str, str, str, list[str]]] = [
         r"--(?:motion|ux|duration|ease|easing|transition|anim)[\w-]*\s*:",
         r"var\(\s*--(?:motion|ux|duration|ease|easing|transition|anim)[\w-]*",
         r"\b(?:transitionDuration|transitionTimingFunction|keyframes|animation)\s*:\s*\{",
+        # Tokens tenus dans une constante JS/TS plutôt qu'en variables CSS
+        # (Lit, CSS-in-JS, objet de thème) : la déclaration, puis ses usages.
+        # `motion.div` (Motion) n'en est pas un : seul le nom en capitales,
+        # ou un objet de thème, compte comme usage.
+        r"\bconst\s+(?:MOTION\w*|\w*[Mm]otionTokens|DURATIONS?|EASINGS?)\s*(?::[^=\n]+)?=\s*(?:\{|Object\.freeze\()",
+        r"\bMOTION(?:_[A-Z0-9]+)*\.[A-Za-z_]\w*",
+        r"\b(?:tokens|theme)\.(?:motion|durations?|easings?)\b|\b\w*[Mm]otionTokens\.[A-Za-z_]\w*",
     ]),
 ]
 
