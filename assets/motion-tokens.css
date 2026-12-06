@@ -1,0 +1,74 @@
+/*
+ * Barème UX et mouvement : tokens de référence.
+ * À installer dans le système de tokens du projet (variables CSS, thème Tailwind,
+ * objet de thème). Si le projet a déjà ses tokens, aligne-les sur ces valeurs
+ * au lieu d'ajouter un second jeu.
+ */
+:root {
+  /* Courbes */
+  --motion-ease-out: cubic-bezier(.22, 1, .36, 1);     /* entrées */
+  --motion-ease-in-out: cubic-bezier(.65, 0, .35, 1);  /* déplacements à l'écran */
+  --motion-ease-in: cubic-bezier(.55, 0, 1, .45);      /* sorties */
+
+  /* Durées : une sortie vaut 80 % de son entrée */
+  --motion-press: 120ms;            /* appui sur un bouton */
+  --motion-frequent: 120ms;         /* plafond du palier quotidien */
+  --motion-menu-in: 200ms;          /* fourchette admise : 150 à 250 ms */
+  --motion-menu-out: 160ms;
+  --motion-popover-in: 220ms;
+  --motion-popover-out: 176ms;
+  --motion-icon: 200ms;             /* changement d'icône (120 ms au palier quotidien) */
+  --motion-move: 320ms;             /* déplacement à l'écran */
+  --motion-success: 360ms;          /* pulsation de réussite, une seule fois */
+  --motion-reveal-in: 480ms;        /* révélation, couleur, balayage, estompage */
+  --motion-reveal-out: 384ms;
+  --motion-stagger: 30ms;           /* décalage entre deux lignes d'une liste */
+  --motion-stagger-max: 10;         /* lignes décalées au plus (300 ms au total) */
+  --motion-skeleton-loop: 1.8s;     /* cycle du reflet de squelette (1.5 à 2 s) */
+  --motion-spinner-loop: .8s;       /* tour de spinner : boucle réservée aux loaders */
+
+  /* Échelles et amplitudes */
+  --motion-press-scale: .97;
+  --motion-popover-scale: .95;
+  --motion-success-scale: 1.04;     /* plafonnée à 1 + 8 / L sur un grand bloc */
+  --motion-success-max-growth: 8px;
+  --motion-icon-scale: .8;
+  --motion-icon-blur: 4px;
+  --motion-stretch: 1.12;           /* étirement en milieu de course */
+  --motion-rubber-band: .55;        /* constante de l'effet élastique */
+
+  /* UX */
+  --ux-target-min: 44px;            /* WCAG 2.5.5 */
+  --ux-target-comfort: 48px;
+  --ux-target-floor: 24px;          /* WCAG 2.2 AA, 2.5.8 : en dessous, bloquant */
+  --ux-target-gap: 8px;
+  --ux-dim-opacity: .4;             /* le reste quand un élément est mis en avant */
+  --ux-feedback-max: 100ms;         /* retour visuel à l'appui */
+  --ux-loader-delay: 400ms;         /* chargement visible au plus tard */
+  --ux-loader-min: 300ms;           /* durée minimale d'un loader affiché */
+  --ux-explain-after: 2s;           /* dire ce qui se passe */
+  --ux-progress-after: 10s;         /* progression chiffrée */
+  --ux-toast-min: 5s;
+  --ux-field-font-min: 16px;        /* champs sur mobile */
+}
+
+/*
+ * Reduced motion : tout se fige, et chaque animation se retrouve dans son état final,
+ * pour qu'aucun élément ne reste caché à mi-course.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

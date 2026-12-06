@@ -1,0 +1,311 @@
+/*
+ * Mesures UX et mouvement dans une page qui tourne.
+ *
+ * Usage : coller ce fichier dans la console, ou l'évaluer avec un outil
+ * d'automatisation de navigateur. L'expression renvoie un objet JSON-sérialisable.
+ * À relancer pour chaque vue, à 375 px et 1280 px de large, dans chaque état ouvert
+ * (menu déplié, modale ouverte), puis avec prefers-reduced-motion émulé.
+ *
+ * Le script mesure, il ne juge pas tout : chaque entrée signalée se confirme à la source.
+ */
+(() => {
+  const TARGET_MIN = 44;
+  const TARGET_FLOOR = 24;
+  const GAP_MIN = 8;
+  const MENU_MAX = 7;
+  const MAX_DURATION = 480;
+  const REFERENCE_DURATIONS = [30, 120, 160, 176, 200, 220, 320, 360, 384, 480];
+  const REFERENCE_CURVES = {
+    'cubic-bezier(0.22, 1, 0.36, 1)': 'entrée',
+    'cubic-bezier(0.65, 0, 0.35, 1)': 'déplacement',
+    'cubic-bezier(0.55, 0, 1, 0.45)': 'sortie',
+  };
+  const LAYOUT_PROPERTIES = /^(all|width|height|top|left|right|bottom|inset.*|margin.*|padding.*|inline-size|block-size)$/;
+  const TARGET_SELECTOR = [
+    'a[href]', 'button', 'input:not([type="hidden"])', 'select', 'textarea', 'summary',
+    '[role="button"]', '[role="link"]', '[role="tab"]', '[role="menuitem"]',
+    '[role="menuitemcheckbox"]', '[role="menuitemradio"]', '[role="option"]', '[role="switch"]',
+    '[role="checkbox"]', '[role="radio"]', '[role="slider"]', '[onclick]',
+    '[tabindex]:not([tabindex="-1"])', '[contenteditable="true"]',
+  ].join(',');
+
+  const round = (n) => Math.round(n * 10) / 10;
+
+  const describe = (el) => {
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && parts.length < 4) {
+      let part = node.tagName.toLowerCase();
+      if (node.id) { parts.unshift(`${part}#${node.id}`); break; }
+      const cls = typeof node.className === 'string' ? node.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
+      if (cls.length) part += '.' + cls.join('.');
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return parts.join(' > ');
+  };
+
+  const labelOf = (el) => (
+    el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') ||
+    (el.innerText || el.value || el.getAttribute('placeholder') || '').trim()
+  ).replace(/\s+/g, ' ').slice(0, 60);
+
+  const isVisible = (el) => {
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return false;
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none';
+  };
+
+  const inViewport = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
+
+  // Zone cliquable réelle : on sonde autour du centre tant que le point touche encore la cible
+  // (ses pseudo-éléments comptent, ce qui capte les zones agrandies par ::before / ::after).
+  const hitArea = (el, rect) => {
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    if (!inViewport(cx, cy)) return { mesure: 'hors écran', largeur: round(rect.width), hauteur: round(rect.height) };
+    const owns = (x, y) => {
+      if (!inViewport(x, y)) return false;
+      const hit = document.elementFromPoint(x, y);
+      return !!hit && (hit === el || el.contains(hit) || (hit.closest && hit.closest('label') && hit.closest('label').control === el));
+    };
+    if (!owns(cx, cy)) return { mesure: 'recouvert', largeur: round(rect.width), hauteur: round(rect.height) };
+    const reach = (dx, dy) => {
+      let distance = 0;
+      while (distance < 40 && owns(cx + dx * (distance + 1), cy + dy * (distance + 1))) distance += 1;
+      return distance;
+    };
+    return {
+      mesure: 'sondée',
+      largeur: reach(-1, 0) + reach(1, 0) + 1,
+      hauteur: reach(0, -1) + reach(0, 1) + 1,
+    };
+  };
+
+  const isInlineLink = (el) => {
+    if (el.tagName !== 'A') return false;
+    if (getComputedStyle(el).display !== 'inline') return false;
+    const parent = el.parentElement;
+    return !!parent && parent.innerText.trim().length > el.innerText.trim().length + 10;
+  };
+
+  // ---------- Cibles ----------
+  const elements = [...new Set(document.querySelectorAll(TARGET_SELECTOR))].filter(isVisible);
+  const targets = elements.map((el) => {
+    const rect = el.getBoundingClientRect();
+    const area = hitArea(el, rect);
+    const width = Math.max(round(rect.width), area.largeur);
+    const height = Math.max(round(rect.height), area.hauteur);
+    const smallest = Math.min(width, height);
+    const inline = isInlineLink(el);
+    // Cible transparente mais cliquable : à vérifier (menu fermé laissé dans la page, par exemple).
+    const transparent = typeof el.checkVisibility === 'function'
+      ? !el.checkVisibility({ opacityProperty: true, checkOpacity: true })
+      : false;
+    let verdict = 'ok';
+    if (inline) verdict = 'lien dans une phrase (exception)';
+    else if (smallest < TARGET_FLOOR) verdict = 'SOUS 24 px';
+    else if (smallest < TARGET_MIN) verdict = 'sous 44 px';
+    return {
+      element: describe(el), libelle: labelOf(el), largeur: width, hauteur: height,
+      dessin: `${round(rect.width)}×${round(rect.height)}`, mesure: area.mesure, verdict, transparent, rect,
+    };
+  });
+
+  const gaps = [];
+  for (let i = 0; i < targets.length; i += 1) {
+    for (let j = i + 1; j < targets.length; j += 1) {
+      const a = targets[i].rect;
+      const b = targets[j].rect;
+      const dx = Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
+      const dy = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
+      const gap = Math.hypot(dx, dy);
+      const nested = elements[i].contains(elements[j]) || elements[j].contains(elements[i]);
+      if (!nested && gap > 0 && gap < GAP_MIN) {
+        gaps.push({ a: targets[i].element, b: targets[j].element, ecart: round(gap) });
+      }
+    }
+  }
+  targets.forEach((target) => { delete target.rect; });
+
+  // ---------- Mouvements calculés ----------
+  const toMs = (value) => value.split(',').map((part) => {
+    const text = part.trim();
+    return text.endsWith('ms') ? parseFloat(text) : parseFloat(text) * 1000;
+  });
+  const splitTimings = (value) => value.match(/(?:cubic-bezier|steps|linear)\([^)]*\)|[a-z-]+/g) || [];
+  const judgeDuration = (ms) => {
+    if (ms === 0) return 'nul';
+    if (REFERENCE_DURATIONS.some((ref) => Math.abs(ms - ref) <= 10)) return 'barème';
+    if (ms >= 150 && ms <= 250) return 'barème (fourchette menu)';
+    if (ms > MAX_DURATION) return 'HORS BARÈME (> 480 ms, sauf boucle de loader)';
+    return 'hors barème';
+  };
+  const judgeCurve = (curve) => {
+    if (REFERENCE_CURVES[curve]) return `référentiel (${REFERENCE_CURVES[curve]})`;
+    const match = curve.match(/cubic-bezier\(([^)]+)\)/);
+    if (match) {
+      const [, y1, , y2] = match[1].split(',').map(Number);
+      if (y1 > 1 || y1 < 0 || y2 > 1 || y2 < 0) return 'HORS RÉFÉRENTIEL : dépassement (ressort)';
+    }
+    return 'hors référentiel';
+  };
+
+  const signatures = new Map();
+  const record = (key, entry, el) => {
+    if (!signatures.has(key)) signatures.set(key, { ...entry, occurrences: 0, exemples: [] });
+    const item = signatures.get(key);
+    item.occurrences += 1;
+    if (item.exemples.length < 3) item.exemples.push(describe(el));
+  };
+
+  const stillMoving = [];
+  const scope = document.querySelectorAll('body, body *');
+  scope.forEach((el) => {
+    const targetsToRead = [[el, null], [el, '::before'], [el, '::after']];
+    targetsToRead.forEach(([node, pseudo]) => {
+      const style = getComputedStyle(node, pseudo);
+      if (pseudo && style.content === 'none') return;
+      const suffix = pseudo || '';
+
+      const durations = toMs(style.transitionDuration);
+      if (durations.some((ms) => ms > 0)) {
+        const properties = style.transitionProperty.split(',').map((p) => p.trim());
+        const timings = splitTimings(style.transitionTimingFunction);
+        properties.forEach((property, index) => {
+          const ms = durations[index % durations.length];
+          if (ms === 0) return;
+          const curve = timings[index % timings.length] || 'ease';
+          const flags = [];
+          if (LAYOUT_PROPERTIES.test(property)) flags.push(property === 'all' ? 'transition: all (TRA-08)' : 'propriété de mise en page (TRA-09)');
+          record(`t|${property}|${ms}|${curve}`, {
+            type: 'transition', propriete: property, duree: ms, verdictDuree: judgeDuration(ms),
+            courbe: curve, verdictCourbe: judgeCurve(curve), alertes: flags,
+          }, el);
+          if (ms > 1) stillMoving.push(`${describe(el)}${suffix} : transition ${property} ${ms} ms`);
+        });
+      }
+
+      if (style.animationName && style.animationName !== 'none') {
+        const names = style.animationName.split(',').map((n) => n.trim());
+        const animDurations = toMs(style.animationDuration);
+        const iterations = style.animationIterationCount.split(',').map((n) => n.trim());
+        const timings = splitTimings(style.animationTimingFunction);
+        names.forEach((name, index) => {
+          const ms = animDurations[index % animDurations.length];
+          const count = iterations[index % iterations.length];
+          const curve = timings[index % timings.length] || 'ease';
+          const flags = [];
+          if (count === 'infinite') flags.push('boucle infinie (tolérée pour un loader seulement)');
+          record(`a|${name}|${ms}|${curve}|${count}`, {
+            type: 'animation', nom: name, duree: ms, verdictDuree: judgeDuration(ms),
+            courbe: curve, verdictCourbe: judgeCurve(curve), repetitions: count, alertes: flags,
+          }, el);
+          if (ms > 1) stillMoving.push(`${describe(el)}${suffix} : animation ${name} ${ms} ms`);
+        });
+      }
+    });
+  });
+
+  // ---------- Feuilles de style : reduced motion, focus, survol ----------
+  let reducedMotionRules = 0;
+  let hoverMediaRules = 0;
+  let unreadableSheets = 0;
+  let focusVisibleRules = 0;
+  let hoverRulesOutsideMedia = 0;
+  const outlineRemoved = [];
+  const walk = (rules, insideHoverMedia) => {
+    [...rules].forEach((rule) => {
+      const condition = rule.conditionText || (rule.media && rule.media.mediaText) || '';
+      if (condition.includes('prefers-reduced-motion')) reducedMotionRules += 1;
+      const hoverMedia = insideHoverMedia || /\(\s*(any-)?hover\s*:\s*hover\s*\)/.test(condition);
+      if (hoverMedia && !insideHoverMedia) hoverMediaRules += 1;
+      if (rule.selectorText && rule.style) {
+        if (rule.selectorText.includes(':focus-visible')) focusVisibleRules += 1;
+        if (rule.selectorText.includes(':hover') && !hoverMedia) hoverRulesOutsideMedia += 1;
+        if (/:focus(?!-within)/.test(rule.selectorText)) {
+          const noOutline = rule.style.outlineStyle === 'none' || rule.style.outlineWidth === '0px' || rule.style.outline === 'none';
+          const replaced = rule.style.boxShadow || rule.style.borderColor || rule.style.backgroundColor;
+          if (noOutline && !replaced && outlineRemoved.length < 40) outlineRemoved.push(rule.selectorText);
+        }
+      }
+      if (rule.cssRules) walk(rule.cssRules, hoverMedia);
+    });
+  };
+  [...document.styleSheets].forEach((sheet) => {
+    try { walk(sheet.cssRules, false); } catch (error) { unreadableSheets += 1; }
+  });
+
+  // ---------- Menus et choix ----------
+  const menus = [];
+  document.querySelectorAll('[role="menu"], [role="listbox"], [role="tablist"], nav ul, nav ol, select').forEach((menu) => {
+    if (!isVisible(menu)) return;
+    const items = menu.matches('select')
+      ? menu.querySelectorAll('option')
+      : menu.querySelectorAll(':scope > li, :scope > [role="menuitem"], :scope > [role="option"], :scope > [role="tab"], :scope > * > [role="menuitem"]');
+    if (items.length > MENU_MAX) menus.push({ element: describe(menu), entrees: items.length });
+  });
+
+  // ---------- Chargement et annonces ----------
+  const count = (selector) => document.querySelectorAll(selector).length;
+  const viewport = document.querySelector('meta[name="viewport"]');
+  const viewportContent = viewport ? viewport.getAttribute('content') || '' : '';
+  const smallFields = [...document.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea')]
+    .filter(isVisible)
+    .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
+    .map((el) => ({ element: describe(el), taille: getComputedStyle(el).fontSize }));
+  const unlabeledFields = [...document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea')]
+    .filter(isVisible)
+    .filter((el) => !(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
+    .map(describe);
+
+  const reducedNow = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const movements = [...signatures.values()].sort((a, b) => b.occurrences - a.occurrences);
+  const small = targets.filter((t) => t.verdict === 'sous 44 px');
+  const tiny = targets.filter((t) => t.verdict === 'SOUS 24 px');
+
+  return {
+    page: location.href,
+    fenetre: `${innerWidth}×${innerHeight}`,
+    synthese: {
+      cibles: targets.length,
+      ciblesSous44: small.length,
+      ciblesSous24: tiny.length,
+      ciblesTropProches: gaps.length,
+      ciblesTransparentes: targets.filter((t) => t.transparent).length,
+      mouvementsDistincts: movements.length,
+      mouvementsHorsBareme: movements.filter((m) => m.verdictDuree.includes('hors') || m.verdictDuree.includes('HORS')).length,
+      courbesHorsReferentiel: movements.filter((m) => m.verdictCourbe.toLowerCase().includes('hors')).length,
+      menusDePlusDe7: menus.length,
+      reglesReducedMotion: reducedMotionRules,
+      feuillesIllisibles: unreadableSheets,
+    },
+    cibles: { sous24: tiny, sous44: small, tropProches: gaps, toutes: targets },
+    mouvements: movements,
+    reducedMotion: {
+      actifMaintenant: reducedNow,
+      reglesDansLesFeuilles: reducedMotionRules,
+      // Sous reduced motion émulé, cette liste doit être vide (ACC-01).
+      mouvementsEncoreActifs: reducedNow ? stillMoving.slice(0, 200) : 'émuler prefers-reduced-motion: reduce puis relancer',
+    },
+    focus: { reglesFocusVisible: focusVisibleRules, contourSupprimeSansRemplacement: outlineRemoved },
+    survol: { reglesHoverHorsMedia: hoverRulesOutsideMedia, mediasHover: hoverMediaRules },
+    menus,
+    chargement: {
+      ariaBusy: count('[aria-busy="true"]'),
+      roleStatus: count('[role="status"], [role="alert"]'),
+      ariaLive: count('[aria-live]'),
+      progress: count('progress, [role="progressbar"]'),
+      squelettes: count('[class*="skeleton" i], [class*="shimmer" i]'),
+      spinners: count('[class*="spinner" i], [class*="loader" i], [class*="loading" i]'),
+      boutonsDisabled: count('button[disabled]'),
+      boutonsAriaDisabled: count('button[aria-disabled="true"], [role="button"][aria-disabled="true"]'),
+    },
+    formulaires: { champsSous16px: smallFields, champsSansLabel: unlabeledFields },
+    zoom: {
+      viewport: viewportContent,
+      bloque: /user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?(?![\d.])/.test(viewportContent),
+    },
+  };
+})();
