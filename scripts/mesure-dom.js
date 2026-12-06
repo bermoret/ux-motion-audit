@@ -9,7 +9,12 @@
  * ne copie pas ce fichier dans le projet audité.
  *
  * Sortie : { page, fenetre, synthese, cibles: { sous24, sous44, tropProches, toutes },
- *   mouvements, reducedMotion, focus, survol, menus, chargement, formulaires, zoom }.
+ *   mouvements, reducedMotion, focus, survol, menus, lignes, noms, profondeur, chargement,
+ *   formulaires, zoom }.
+ * `lignes` : tableaux et listes dont une ligne montre plus de 3 actions (HIC-06).
+ * `noms` : boutons et liens sans nom accessible, ou nommés par un `title` seul (JAK-02).
+ * `profondeur` : ombres portées et z-index distincts, transitions qui nomment box-shadow,
+ *   rotation 3D sans perspective (famille O). Tout y est à confirmer à la source.
  * Poser `window.__uxAuditCompact = true` avant de lancer retire `cibles.toutes`
  * (la liste complète), pour une sortie qui tient dans la réponse d'un outil.
  *
@@ -33,6 +38,7 @@
   const TARGET_FLOOR = 24;
   const GAP_MIN = 8;
   const MENU_MAX = 7;
+  const ROW_ACTIONS_MAX = 3;
   const MAX_DURATION = 480;
   const REFERENCE_DURATIONS = [30, 120, 160, 176, 200, 220, 320, 360, 384, 480];
   const REFERENCE_CURVES = {
@@ -298,11 +304,52 @@
 
   const stillMoving = [];
   const movingRoots = new Set(); // racines (document ou shadow root) où quelque chose bouge
+  const shadows = new Map();     // ombre calculée → occurrences (PRO-01)
+  const zIndexes = new Map();    // z-index calculé → occurrences (PRO-01)
+  const flat3d = [];             // rotation 3D sans perspective sur un ancêtre (PRO-03)
+  let ringsAndInsets = 0;        // box-shadow qui sert de bordure, d'anneau de focus ou d'ombre interne
+  const tally = (map, key) => map.set(key, (map.get(key) || 0) + 1);
+  /** Les ombres portées d'un `box-shadow` calculé : ni couche transparente, ni inset, ni anneau. */
+  const dropShadows = (value) => value.split(/,(?![^(]*\))/).map((layer) => layer.trim()).filter((layer) => {
+    if (/\binset\b/.test(layer)) return false;
+    if (/^transparent\b|,\s*0\)|\/\s*0(?:\.0+)?%?\)/.test(layer)) return false; // couleur d'alpha 0
+    const [x = 0, y = 0, blur = 0] = (layer.replace(/\([^)]*\)/g, '').match(/-?[\d.]+(?=px)/g) || []).map(Number);
+    return x !== 0 || y !== 0 || blur !== 0; // 0 0 0 Npx : un anneau, pas une ombre
+  });
+  /** Le transform sort-il du plan de l'écran ? `translateZ` ou `scale3d` donnent aussi un matrix3d. */
+  const leavesPlane = (style) => {
+    if (/^[xy]\s/.test(style.rotate || '')) return true; // propriété `rotate: y 180deg`
+    const match = style.transform.match(/^matrix3d\(([^)]+)\)/);
+    if (!match) return false;
+    const m = match[1].split(',').map(Number);
+    return [m[2], m[6], m[8], m[9]].some((v) => Math.abs(v) > 0.001) || m[10] < 0;
+  };
+  /** La perspective n'agit que sur les enfants directs, ou à travers une chaîne `preserve-3d`. */
+  const hasPerspective = (el) => {
+    for (let node = parentOf(el); node && node.nodeType === 1; node = parentOf(node)) {
+      const style = getComputedStyle(node);
+      if (style.perspective !== 'none') return true;
+      if (style.transformStyle !== 'preserve-3d') return false;
+    }
+    return false;
+  };
   all.forEach((el) => {
     [null, '::before', '::after'].forEach((pseudo) => {
       const style = getComputedStyle(el, pseudo);
       if (pseudo && style.content === 'none') return;
       const suffix = pseudo || '';
+
+      if (style.boxShadow && style.boxShadow !== 'none') {
+        const dropped = dropShadows(style.boxShadow);
+        if (dropped.length) tally(shadows, dropped.join(', '));
+        else ringsAndInsets += 1;
+      }
+      if (!pseudo) {
+        if (style.zIndex !== 'auto') tally(zIndexes, style.zIndex);
+        // Une perspective posée dans le transform lui-même (`perspective(800px) rotateY(…)`)
+        // ne se lit pas dans la matrice : à confirmer à la source.
+        if (flat3d.length < 40 && leavesPlane(style) && !hasPerspective(el)) flat3d.push(describe(el));
+      }
 
       const durations = toMs(style.transitionDuration);
       if (durations.some((ms) => ms > 0)) {
@@ -314,7 +361,11 @@
           const curve = timings[index % timings.length] || 'ease';
           const flags = [];
           if (LAYOUT_PROPERTIES.test(property)) flags.push(property === 'all' ? 'transition: all (TRA-08)' : 'propriété de mise en page (TRA-09)');
-          record(`t|${property}|${ms}|${curve}`, {
+          // Les listes par défaut (classe `transition` de Tailwind, `.btn` de Bootstrap) citent
+          // box-shadow sans que l'ombre change : seule une transition qui le nomme est signalée.
+          const namedShadow = property === 'box-shadow' && properties.length <= 3;
+          if (namedShadow) flags.push('box-shadow nommé dans la transition (PRO-02 si l\'ombre change)');
+          record(`t|${property}|${ms}|${curve}${namedShadow ? '|nommé' : ''}`, {
             type: 'transition', propriete: property, duree: ms, verdictDuree: judgeDuration(ms),
             courbe: curve, verdictCourbe: judgeCurve(curve), alertes: flags,
           }, el);
@@ -401,6 +452,89 @@
       if (items.length > MENU_MAX) menus.push({ element: describe(menu), entrees: items.length });
     });
 
+  // ---------- Actions par ligne (HIC-06) ----------
+  // Une ligne compte ses boutons et ses liens visibles (même transparents : révélés au survol),
+  // pas ses cases ni ses champs. L'en-tête d'un tableau et le contenu d'un menu ouvert sont ignorés.
+  const ROW_SELECTOR = 'tr, [role="row"], li, [role="listitem"]';
+  const ACTION_SELECTOR = 'a[href], button, summary, [role="button"], [role="link"]';
+  const ancestorMatching = (el, selector) => {
+    for (let node = parentOf(el); node && node.nodeType === 1; node = parentOf(node)) {
+      if (node.matches(selector)) return node;
+    }
+    return null;
+  };
+  const isHeaderRow = (row) => !!ancestorMatching(row, 'thead') ||
+    (row.tagName === 'TR' && !row.querySelector(':scope > td')) ||
+    !!row.querySelector(':scope > [role="columnheader"]');
+  const actionsByRow = new Map();
+  elements.forEach((el) => {
+    if (!el.matches(ACTION_SELECTOR)) return;
+    if (ancestorMatching(el, '[role="menu"], [role="listbox"]')) return;
+    const row = ancestorMatching(el, ROW_SELECTOR);
+    if (!row || isHeaderRow(row)) return;
+    // Un pop-over ouvert dans la ligne n'est pas la ligne ; un tableau dans une modale en est un.
+    const popover = ancestorMatching(el, '[popover]');
+    if (popover && holds(row, popover)) return;
+    if (!actionsByRow.has(row)) actionsByRow.set(row, []);
+    actionsByRow.get(row).push(el);
+  });
+  const rowGroups = new Map(); // conteneur (table, liste) → lignes au-dessus du plafond
+  actionsByRow.forEach((actions, row) => {
+    if (actions.length <= ROW_ACTIONS_MAX) return;
+    const container = ancestorMatching(row, 'table, [role="table"], [role="grid"], [role="treegrid"], ul, ol, [role="list"]') || parentOf(row) || row;
+    if (!rowGroups.has(container)) {
+      rowGroups.set(container, {
+        conteneur: describe(container), lignes: 0, actionsMax: 0,
+        exemple: actions.slice(0, 10).map((el) => labelOf(el) || describe(el)),
+      });
+    }
+    const group = rowGroups.get(container);
+    group.lignes += 1;
+    group.actionsMax = Math.max(group.actionsMax, actions.length);
+  });
+  const rows = [...rowGroups.values()];
+
+  // ---------- Nom accessible des boutons et des liens (JAK-02) ----------
+  /** Texte d'un sous-arbre : nœuds texte, aria-label, alt, <title> SVG, slots et shadow roots compris. */
+  /** `referenced` : sous-arbre désigné par aria-labelledby, lu même s'il est masqué. */
+  const textOf = (node, referenced = false, depth = 0) => {
+    if (depth > 12) return '';
+    if (node.nodeType === 3) return node.nodeValue;
+    if (node.nodeType !== 1) return '';
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'style' || tag === 'script') return '';
+    let hiddenText = false;
+    if (!referenced) {
+      if (node.getAttribute('aria-hidden') === 'true') return '';
+      const style = getComputedStyle(node);
+      if (style.display === 'none') return '';
+      hiddenText = style.visibility === 'hidden'; // un enfant peut redevenir visible
+    }
+    const own = (node.getAttribute('aria-label') || (tag === 'img' && node.getAttribute('alt')) || '').trim();
+    if (own) return own;
+    const assigned = tag === 'slot' ? node.assignedNodes({ flatten: true }) : [];
+    const children = assigned.length ? assigned : (node.shadowRoot ? node.shadowRoot.childNodes : node.childNodes);
+    return [...children].filter((child) => !(hiddenText && child.nodeType === 3))
+      .map((child) => textOf(child, referenced, depth + 1)).join(' ');
+  };
+  const accessibleName = (el) => {
+    const root = el.getRootNode();
+    const referenced = (el.getAttribute('aria-labelledby') || '').split(/\s+/).filter(Boolean)
+      .map((id) => (root.getElementById ? root.getElementById(id) : null))
+      .filter(Boolean).map((ref) => textOf(ref, true)).join(' ');
+    const labels = el.labels ? [...el.labels].map((label) => textOf(label)).join(' ') : '';
+    return (referenced || textOf(el) || labels).replace(/\s+/g, ' ').trim();
+  };
+  const unnamed = [];
+  const namedByTitle = [];
+  elements.forEach((el) => {
+    if (!el.matches('a[href], button, summary, [role="button"], [role="link"], [role="tab"], [role="menuitem"], [role="switch"]')) return;
+    if (accessibleName(el)) return;
+    const title = (el.getAttribute('title') || '').trim();
+    if (title) { if (namedByTitle.length < 200) namedByTitle.push({ element: describe(el), title: title.slice(0, 60) }); }
+    else if (unnamed.length < 200) unnamed.push(describe(el));
+  });
+
   // ---------- Chargement et annonces ----------
   const count = (selector) => all.filter((el) => el.matches(selector)).length;
   const viewport = document.querySelector('meta[name="viewport"]');
@@ -414,6 +548,14 @@
     .filter((el) => !/^(submit|button)$/.test(el.type || ''))
     .filter((el) => !(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
     .map(describe);
+  // Ce qui peut refuser ou couper une saisie (FRM-06) : à juger champ par champ.
+  const constrainedFields = fields.map((el) => {
+    const constraints = [];
+    if (el.maxLength > 0) constraints.push(`maxlength=${el.maxLength}`);
+    if (el.getAttribute('pattern')) constraints.push(`pattern=${el.getAttribute('pattern').slice(0, 60)}`);
+    if (el.type === 'number') constraints.push('type=number');
+    return constraints.length ? { element: describe(el), nom: el.name || el.id || labelOf(el), contraintes: constraints } : null;
+  }).filter(Boolean);
 
   const reducedNow = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const movements = [...signatures.values()].sort((a, b) => b.occurrences - a.occurrences);
@@ -438,6 +580,14 @@
       mouvementsHorsBareme: movements.filter((m) => m.verdictDuree.includes('hors') || m.verdictDuree.includes('HORS')).length,
       courbesHorsReferentiel: movements.filter((m) => m.verdictCourbe.toLowerCase().includes('hors')).length,
       menusDePlusDe7: menus.length,
+      lignesDePlusDe3Actions: rows.reduce((sum, group) => sum + group.lignes, 0),
+      ciblesSansNom: unnamed.length,
+      ciblesNommeesParTitle: namedByTitle.length,
+      ombresDistinctes: shadows.size,
+      zIndexDistincts: zIndexes.size,
+      anneauxEtOmbresInternes: ringsAndInsets,
+      transitionsBoxShadow: movements.filter((m) => m.alertes.some((flag) => flag.includes('PRO-02'))).length,
+      champsContraints: constrainedFields.length,
       reglesReducedMotion: reducedMotionRules,
       racinesSansReducedMotion: rootsWithoutReducedMotion.length,
       feuillesIllisibles: unreadableSheets,
@@ -465,6 +615,21 @@
     },
     survol: { reglesHoverHorsMedia: hoverRulesOutsideMedia, mediasHover: hoverMediaRules },
     menus,
+    // Lignes de tableau ou de liste qui montrent plus de 3 actions, regroupées par conteneur.
+    // Un lien qui ouvre la fiche compte : à confirmer à la source.
+    lignes: rows,
+    // `sansNom` : aucun nom accessible (WCAG 4.1.2). `parTitle` : nommé par un `title=` seul,
+    // à remplacer par `aria-label` ou une infobulle (recette 17).
+    noms: { sansNom: unnamed, parTitle: namedByTitle },
+    profondeur: {
+      // Ombres portées seulement : les couches transparentes, les inset et les anneaux (bordure,
+      // focus) sont écartés. Une échelle tient en 3 à 5 valeurs : au-delà, des valeurs en dur (PRO-01).
+      ombres: [...shadows].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([valeur, occurrences]) => ({ valeur, occurrences })),
+      zIndex: [...zIndexes].sort((a, b) => b[1] - a[1]).slice(0, 40).map(([valeur, occurrences]) => ({ valeur, occurrences })),
+      // Transitions qui nomment box-shadow. À confirmer : l'écart existe si l'ombre change vraiment.
+      transitionsBoxShadow: movements.filter((m) => m.alertes.some((flag) => flag.includes('PRO-02'))).flatMap((m) => m.exemples),
+      rotations3dSansPerspective: flat3d,
+    },
     chargement: {
       ariaBusy: count('[aria-busy="true"]'),
       roleStatus: count('[role="status"], [role="alert"]'),
@@ -475,7 +640,7 @@
       boutonsDisabled: count('button[disabled]'),
       boutonsAriaDisabled: count('button[aria-disabled="true"], [role="button"][aria-disabled="true"]'),
     },
-    formulaires: { champsSous16px: smallFields, champsSansLabel: unlabeledFields },
+    formulaires: { champsSous16px: smallFields, champsSansLabel: unlabeledFields, champsContraints: constrainedFields },
     zoom: {
       viewport: viewportContent,
       bloque: /user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?(?![\d.])/.test(viewportContent),

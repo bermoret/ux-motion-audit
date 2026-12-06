@@ -1,6 +1,6 @@
 ---
 name: ux-motion-audit
-description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick et Doherty, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
+description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick, Miller, Doherty, Postel et Jakob, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, profondeur, actions de ligne, saisie tolérante, conventions, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
 ---
 
 # Audit UX et mouvement d'interface
@@ -108,7 +108,10 @@ Ce que `mesure-dom.js` renvoie :
 | `mouvements` | chaque transition ou animation distincte : propriété, durée, courbe, verdicts, occurrences, exemples |
 | `reducedMotion` | `actifMaintenant`, `racinesSansRegle`, `mouvementsEncoreActifs` |
 | `focus`, `survol` | contours supprimés, règles `:hover` hors `@media (hover: hover)` |
-| `menus`, `chargement`, `formulaires`, `zoom` | menus trop longs, indicateurs présents, champs sous 16 px ou sans label, zoom bloqué |
+| `menus`, `chargement`, `formulaires`, `zoom` | menus trop longs, indicateurs présents, champs sous 16 px, sans label ou contraints (`maxlength`, `pattern`, `type="number"`), zoom bloqué |
+| `lignes` | les tableaux et listes dont une ligne montre plus de 3 actions (HIC-06) |
+| `noms` | les boutons et liens sans nom accessible (JAK-02) |
+| `profondeur` | les ombres portées et `z-index` distincts, les transitions qui nomment `box-shadow`, les rotations 3D sans perspective (famille O) |
 
 À savoir pour lire sa sortie :
 
@@ -117,13 +120,15 @@ Ce que `mesure-dom.js` renvoie :
 - **`mesure` de chaque cible.** « sondée » = la zone réelle. « recouvert », « inerte » ou « hors écran » = le dessin seul, parce qu'un autre élément passe devant (barre collante, rail fixe), que la cible est désactivée, ou qu'elle n'a pas pu venir à l'écran : confirme ces cibles à la main avant de les compter en écart.
 - **`cibles.tropProches`.** Seulement les zones mortes confirmées : pour deux cibles à moins de 8 px, le script sonde le milieu de l'interstice, et deux zones agrandies qui se touchent comptent dans `synthese.ciblesJointives`, pas en écart.
 - **Zone agrandie plus petite que prévu.** Un `::before` ou `::after` en `position: absolute` part de l'intérieur de la bordure : sur un bouton de 28 px à bordure de 1 px, un débord de 8 px donne 42 px, pas 44. Corrige le débord, pas le seuil.
+- **`profondeur`.** Des indices, pas des verdicts. Les anneaux de focus, les bordures en `box-shadow` et les ombres internes ne comptent pas dans `ombres`. Une transition qui nomme `box-shadow` n'est un écart PRO-02 que si l'ombre change vraiment entre les deux états ; les listes par défaut d'un framework (classe `transition` de Tailwind, `.btn` de Bootstrap) ne sont pas signalées.
+- **`lignes` et `noms`.** Une ligne compte ses boutons et ses liens visibles, pas ses cases ni ses champs ; l'en-tête d'un tableau est ignoré. Un lien qui ouvre la fiche compte comme une action : confirme à la source avant de compter l'écart. Un nom accessible se lit dans `aria-label`, `aria-labelledby`, le texte (masqué compris), l'`alt` d'une image ou le `<title>` d'un SVG ; un `title=` seul est signalé à part.
 - **Défilement.** Pour sonder une cible, le script l'amène à l'écran puis remet chaque défilement où il était. Pour limiter la mesure à une partie de la page, pose `window.__uxAuditScope` (un élément ou un sélecteur) avant de le lancer.
 
 Sans script possible (maquette, capture), fais les inventaires à la main, vue par vue, et mesure sur l'image.
 
 ## Étape 3 : vérifier, famille par famille
 
-Parcours le référentiel une famille à la fois sur tout l'inventaire, plutôt qu'un écran à la fois sur toutes les règles : on compare mieux vingt boutons entre eux qu'un bouton à quatre-vingts règles.
+Parcours le référentiel une famille à la fois sur tout l'inventaire, plutôt qu'un écran à la fois sur toutes les règles : on compare mieux vingt boutons entre eux qu'un bouton à cent règles.
 
 Chaque couple (élément, règle applicable) reçoit un verdict :
 
@@ -188,7 +193,10 @@ Sont des décisions de produit :
 - rétrograder un bouton primaire, ou choisir lequel reste primaire (HIC-02) ;
 - regrouper, fusionner ou masquer des entrées de menu, des onglets ou des filtres (HIC-01) ;
 - retirer, replier ou déplacer un champ de formulaire (HIC-03), imposer une valeur par défaut (HIC-04) ;
-- déplacer une action dans la page (FIT-02, FIT-05) ;
+- regrouper des champs, des réglages ou des liens sous des titres (HIC-05) ;
+- ranger des actions de ligne sous « … », ou rétrograder un bouton répété sur chaque ligne (HIC-06) ;
+- déplacer une action dans la page (FIT-02, FIT-05), déplacer un repère ou changer une icône (JAK-01, JAK-02) ;
+- assouplir une validation tenue par le serveur (FRM-06) ;
 - remplacer une confirmation par une annulation, ou l'inverse (FRM-04) ;
 - arrêter, limiter ou mettre en pause une animation voulue par le produit (boucle signature, décor animé) ;
 - tout texte qui affirme quelque chose sur le fonctionnement, au-delà d'un état de chargement, de vide ou d'erreur ;
@@ -324,7 +332,7 @@ En mode audit seul, retire « Après correctifs » et « Relecture du diff », e
 
 ## Référentiel
 
-Gr. = gravité par défaut (B bloquant, M majeur, m mineur).
+Gr. = gravité par défaut (B bloquant, M majeur, m mineur). Deux lettres : la règle dit quel cas prend laquelle.
 
 ### A. Cibles et placement (loi de Fitts)
 
@@ -343,9 +351,9 @@ Une cible grande et proche se touche plus vite qu'une petite et lointaine.
 
 FIT-02 et FIT-05 déplacent des actions : ce sont des décisions de produit (étape 5).
 
-### B. Choix (loi de Hick)
+### B. Choix (lois de Hick et de Miller)
 
-Chaque choix en plus fait hésiter. Les quatre règles de cette famille se constatent toujours, et leur correctif est une décision de produit (étape 5) : il se propose, il ne s'applique pas d'office.
+Chaque choix en plus fait hésiter, et on ne garde en tête que quelques éléments à la fois. Les règles de cette famille se constatent toujours, et leur correctif est une décision de produit (étape 5) : il se propose, il ne s'applique pas d'office. Seule exception : afficher un numéro par blocs (HIC-05), qui est mécanique.
 
 | ID | Règle | Gr. |
 |---|---|---|
@@ -353,6 +361,8 @@ Chaque choix en plus fait hésiter. Les quatre règles de cette famille se const
 | HIC-02 | Une vue n'a qu'une seule action primaire, avec un seul style de bouton primaire. Compte-les, modales comprises (une modale est une vue). | M |
 | HIC-03 | Un formulaire ne demande que ce qui est utile maintenant. Le reste vient après. | M |
 | HIC-04 | Une bonne valeur par défaut remplace un choix de plus. Tout sélecteur sans valeur par défaut se justifie. | m |
+| HIC-05 | Au-delà de 7 éléments de même niveau (champs d'un formulaire, réglages, liens d'une navigation, cartes d'un tableau de bord), ils sont regroupés en paquets titrés de 7 au plus (loi de Miller). Les lignes d'une liste de données ne sont pas concernées. Un numéro long s'affiche par blocs (IBAN par 4, téléphone, référence). Rien n'est à retenir d'un écran à l'autre : ce qu'il faut recopier ou comparer reste affiché. | M |
+| HIC-06 | Dans un tableau ou une liste, une ligne montre 3 actions au plus ; les autres sont sous un menu « … », lui-même soumis à HIC-01. Aucune n'a le style primaire : répété sur chaque ligne, il fait autant d'actions primaires que de lignes (HIC-02). La suppression est dans le menu, en dernier et séparée, ou à l'écart des autres (FIT-05). Les actions s'atteignent au clavier et au toucher, pas seulement au survol de la ligne (ACC-05). | M |
 
 ### C. Réactivité (seuil de Doherty)
 
@@ -431,6 +441,9 @@ Le chargement s'affiche là où l'action a eu lieu, et prend la forme de ce qui 
 |---|---|---|
 | MVT-01 | Un objet se déplace en courbe, jamais en ligne droite : x et y sont animés sur deux courbes différentes, ou avec un `offset-path` en arc. | m |
 | MVT-02 | En milieu de course, il s'étire jusqu'à 12 % sur l'axe du mouvement, puis revient à sa taille normale. | m |
+| MVT-03 | Un mouvement s'annonce par un changement d'état, jamais par un recul (anticipation). L'appui à 0.97 tient lieu d'élan (TRA-06). Un élément qu'on saisit pour le glisser se soulève avant de suivre le pointeur : échelle 1.03 et un niveau d'élévation de plus, en 120 ms. Un recul avant le départ retarde la réponse (DOH-01), et sa courbe compte comme un ressort (RES-01). | m |
+| MVT-04 | Quand le contenu d'un conteneur qui entre (panneau, modale, carte) a sa propre animation, il suit le conteneur d'un cran de décalage (30 ms, comme TRA-05), sur la même courbe (follow through). Il ne part jamais avant lui, et rien ne dépasse sa position d'arrivée pour y revenir (RES-01). Sans animation propre, le contenu entre avec son conteneur : conforme. | m |
+| MVT-05 | Un mouvement relie deux états déclarés (classe, attribut, variante, images clés) et se rejoue à l'envers par les mêmes états (pose to pose). Pas de boucle JavaScript qui écrit des styles image par image (`setInterval`, `requestAnimationFrame`) là où une transition, des images clés ou Web Animations suffisent. Elle reste admise pour suivre un geste (glissement, défilement). | m |
 
 ### H. Réussite
 
@@ -444,7 +457,7 @@ Le chargement s'affiche là où l'action a eu lieu, et prend la forme de ce qui 
 
 | ID | Règle | Gr. |
 |---|---|---|
-| RES-01 | Les transitions ordinaires n'ont pas d'effet de ressort. Sont des ressorts : `type: "spring"`, `bounce`, une `cubic-bezier` dont le 2e ou le 4e paramètre sort de [0, 1], une fonction `linear()` qui dépasse 1. | M |
+| RES-01 | Les transitions ordinaires n'ont pas d'effet de ressort. Sont des ressorts : `type: "spring"`, `bounce`, une `cubic-bezier` dont le 2e ou le 4e paramètre sort de [0, 1] (recul au départ ou dépassement à l'arrivée), une fonction `linear()` qui dépasse 1. | M |
 | RES-02 | Seule exception : un effet élastique au bout d'un glissement (rubber band). Formule : `(1 - 1/(d × 0.55 / L + 1)) × L`, où d est le dépassement et L la dimension du conteneur. Le retour est amorti, sans rebond. | m |
 | RES-03 | Un glissement ne s'arrête jamais net en bout de course : un arrêt net ressemble à un bug, une résistance paraît naturelle. | m |
 
@@ -473,6 +486,7 @@ Le chargement s'affiche là où l'action a eu lieu, et prend la forme de ce qui 
 | FOC-01 | Quand un élément est mis en avant (étape en cours, série survolée, champ actif), le reste passe à 40 % d'opacité, en 480 ms. | m |
 | FOC-02 | Une seule mise en avant à la fois : si tout attire l'œil, plus rien ne ressort. | M |
 | FOC-03 | Le texte estompé reste lisible pour qui le cherche, et le lecteur d'écran le lit toujours (ni `aria-hidden`, ni `display: none`). | M |
+| FOC-04 | Un mouvement secondaire (le compteur du panier qui pulse quand l'article arrive, la flèche d'un bouton qui avance de 2 px au survol) accompagne l'action principale sans lui disputer l'attention : un seul par action, sur un élément lié à elle, d'amplitude et de durée au plus égales aux siennes, et jamais avant elle. Il suit le palier de fréquence de son action. | m |
 | FRQ-01 | **Palier quotidien** (raccourci clavier, bascule, onglet, saisie, navigation au clavier dans un menu) : aucune animation, ou 120 ms au plus. Pas de ressort ni de changement d'échelle à l'ouverture. L'appui à 0.97 reste. Le fondu d'icône passe à 120 ms. | M |
 | FRQ-02 | **Palier courant** (ouvrir un menu, un pop-over, un panneau) : les durées des familles E et F. | m |
 | FRQ-03 | **Palier rare** (premier succès, onboarding, moment fort du produit) : seul palier qui garde la pulsation, le balayage ou une animation signature. | M |
@@ -502,6 +516,31 @@ Classe chaque mouvement de I3 dans un palier avant de le juger : plus une action
 | FRM-03 | Chaque champ a le bon `type`, `autocomplete` et `inputmode`. Sur mobile, le texte des champs fait au moins 16 px (en dessous, iOS zoome à la prise de focus). | m |
 | FRM-04 | Une action destructrice se rattrape : annulation possible pendant quelques secondes plutôt qu'une confirmation à chaque fois. La confirmation est réservée à l'irréversible. Passer de l'une à l'autre est une décision de produit (étape 5), et demande souvent du code serveur. | M |
 | FRM-05 | Une notification éphémère ne porte jamais seule une information critique, reste lisible au moins 5 s et se met en pause au survol et au focus. | m |
+| FRM-06 | Un champ accepte ce que les gens tapent et normalise lui-même (loi de Postel) : espaces en tête et en fin, espaces et tirets dans un numéro (IBAN, téléphone, carte), majuscules ou minuscules dans un code, virgule ou point décimal, séparateur de milliers (`1'308`, `1 308`). Il ne refuse que ce qu'il ne sait pas interpréter, et ne coupe jamais une saisie en silence (`maxlength` sur un champ où l'on colle). Le nettoyage se fait à la sortie du champ et avant l'envoi ; assouplir une validation du serveur est une décision de produit (étape 5). | M |
+
+### O. Profondeur
+
+Ce qui est devant se lit comme étant devant, partout de la même façon.
+
+| ID | Règle | Gr. |
+|---|---|---|
+| PRO-01 | Les ombres et les `z-index` viennent d'une échelle nommée (3 à 5 niveaux en tokens), pas de valeurs en dur. Plus un élément est haut, plus son ombre est large : page, carte, menu et pop-over, modale, notification. Toutes les ombres tombent dans la même direction. | m |
+| PRO-02 | Un élément qui change de niveau (carte cliquable survolée, élément saisi) n'anime pas `box-shadow`, redessiné à chaque image : l'ombre d'arrivée est portée par un pseudo-élément dont on anime l'`opacity`. | m |
+| PRO-03 | Une rotation en 3D (carte qui se retourne) a une `perspective` sur son parent et `backface-visibility: hidden` sur ses deux faces. Sans perspective, la rotation s'aplatit ; sans face cachée, le dos se lit à l'envers. La face cachée est `inert`. | m |
+
+PRO-01 range les ombres existantes dans une échelle. Il n'en change ni la couleur ni le dessin, qui relèvent de l'identité visuelle.
+
+### P. Conventions (loi de Jakob)
+
+Les gens passent leur temps sur d'autres interfaces, et attendent de la tienne qu'elle marche pareil.
+
+| ID | Règle | Gr. |
+|---|---|---|
+| JAK-01 | Les repères sont là où les autres interfaces les mettent : logo en haut à gauche et lié à l'accueil, recherche, compte et panier en haut à droite, navigation principale en haut ou à gauche sur bureau et en barre basse sur mobile, fermeture d'une modale en haut à droite, validation au bout du formulaire. Dans une langue qui se lit de droite à gauche, les côtés s'inversent. | M |
+| JAK-02 | Une icône garde son sens habituel : loupe pour chercher, corbeille pour supprimer, crayon pour modifier, roue pour les réglages, maison pour l'accueil. Un bouton en icône seule a un nom accessible (`aria-label` ou texte masqué) et une infobulle. Sans nom accessible, c'est un échec WCAG 4.1.2 : bloquant. Une icône sans sens établi porte un libellé visible. | M / B |
+| JAK-03 | Ce qui ressemble à un composant connu se comporte comme lui, et de la même façon partout : un texte souligné ou coloré comme un lien est un lien, Entrée valide un formulaire, Échap ferme, le retour du navigateur ramène à l'écran précédent et ferme une vue ouverte par une URL, un même geste ne fait pas deux choses selon l'écran. | M |
+
+JAK-01 déplace des repères et JAK-02 peut changer une icône : ce sont des décisions de produit (étape 5), et la maquette déclarée prime (étape 0). Ajouter un nom accessible est mécanique.
 
 ---
 

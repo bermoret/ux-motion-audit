@@ -155,7 +155,34 @@ CATEGORIES: list[tuple[str, str, str, list[str]]] = [
         r"filter\s*:\s*[^;]*blur|\bblur\s*\(|backdrop-filter",
         r"opacity\s*:\s*0?\.4\b|(?<![\w:-])opacity-40\b",
     ]),
-    ("risques", "Motifs à risque", "TRA-08, TRA-09, ACC-03, ACC-05, ACC-08, FRM", [
+    ("lignes", "Lignes de tableau et de liste (actions par ligne)", "HIC-06, FIT-05", [
+        r"<\s*(?:tr|TableRow|Tr|DataTable|DataGrid)\b",
+        r"role\s*=\s*[\"'](?:row|listitem)[\"']",
+        r"(?i)\b(?:row-?actions|actions-?cell|RowActions|ActionsCell|columnHelper|ColumnDef)\b",
+    ]),
+    ("icones", "Boutons en icône et noms accessibles", "JAK-02, ACC-05", [
+        r"<\s*IconButton\b|<\s*\w*Icon\b",
+        r"\baria-label(?:ledby)?\s*=|\b(?:ariaLabel|accessibilityLabel)\s*[=:]",
+        r"(?<![\w-])(?:sr-only|visually-hidden|screen-reader-text)\b",
+        r"(?<![\w.-])title=[\"'{$]",
+    ]),
+    ("saisie", "Saisie : ce qui refuse, coupe ou normalise", "FRM-06, FRM-03, HIC-05", [
+        r"(?<![\w.-])max[Ll]ength=|(?<![\w.-])pattern=[\"'{]",
+        r"type\s*=\s*[\"'](?:number|tel|email|url)[\"']",
+        r"\binput[Mm]ode\s*=",
+        r"\bz\.(?:string|number|coerce)\b|\byup\.(?:string|number)\b",
+        r"(?i)\b(?:iban|phone|telephone|téléphone|npa|postal)\b",
+    ]),
+    ("profondeur", "Profondeur : ombres, z-index, 3D, soulèvement", "PRO-01 à PRO-03, MVT-03", [
+        r"box-shadow\s*:|\bboxShadow\s*:|(?<![\w:-])shadow-(?:xs|sm|md|lg|xl|2xl|inner|none|\[[^\]]+\])(?![\w-])",
+        r"class(?:Name)?\s*=[^>]*(?<![\w:-])shadow(?![\w-])",
+        r"z-index\s*:|\bzIndex\s*:|(?<![\w:-])z-(?:\d+|\[[^\]]+\])(?![\w-])",
+        r"transition(?:-property)?\s*:[^;{}]*\bbox-shadow\b|(?<![\w-])transition-shadow\b",
+        r"\bperspective\s*[:(]|backface-visibility|backfaceVisibility|transform-style|preserve-3d",
+        r"rotate[XY]\s*\(|rotate3d\s*\(|\brotate[XY]\s*:",
+        r"\bdraggable\b|\bonDrag(?:Start|End|Over)?\s*=|@dnd-kit|react-dnd|\buse(?:Draggable|Sortable|Drag)\b|cursor\s*:\s*grab",
+    ]),
+    ("risques", "Motifs à risque", "TRA-08, TRA-09, ACC-03, ACC-05, ACC-08, FRM, MVT-05", [
         r"transition\s*:\s*all\b|transition-property\s*:\s*all\b|(?<![\w-])transition-all\b",
         r"transition(?:-property)?\s*:[^;{}]*\b(?:width|height|top|left|right|bottom|margin|padding|inset)\b",
         r"outline\s*:\s*(?:none|0)\b|(?<![\w-])outline-none\b",
@@ -167,7 +194,7 @@ CATEGORIES: list[tuple[str, str, str, list[str]]] = [
         r"scroll-behavior\s*:\s*smooth|behavior\s*:\s*[\"']smooth[\"']",
         r"will-change",
         r"\bautoFocus\b|\bautofocus\b|\bautoplay\b|\bautoPlay\b",
-        r"setTimeout\s*\(|setInterval\s*\(",
+        r"setTimeout\s*\(|setInterval\s*\(|requestAnimationFrame\s*\(",
     ]),
     ("focus", "Focus et clavier", "ACC-03, ACC-04, POP-04", [
         r":focus-visible|(?<![\w-])focus-visible:",
@@ -209,6 +236,10 @@ ABSENCE_PATTERNS = [
     (r"aria-disabled", "Aucun aria-disabled (garde anti double soumission à vérifier)", "CHG-03"),
     (r"scale\s*\(\s*0?\.97|scale\s*:\s*0?\.97|scale-\[0?\.97\]|scale-97", "Aucune échelle 0.97 à l'appui", "DOH-01, TRA-06"),
     (r":active\b|(?<![\w-])active:|whileTap", "Aucun état :active ni whileTap", "DOH-01"),
+    (r"aria-label|ariaLabel|accessibilityLabel|sr-only|visually-hidden", "Aucun aria-label ni texte masqué (boutons en icône à vérifier)", "JAK-02"),
+    (r"(?i)--(?:shadow|elevation|z)[\w-]*\s*:|\b(?:box-?shadows?|shadows?|elevation|z-?index)\s*:\s*[\{\[]"
+     r"|(?<![\w:-])shadow-(?:xs|sm|md|lg|xl|2xl)(?![\w-])|(?<![\w:-])z-\d+(?![\w-])",
+     "Aucune échelle d'ombres ni de z-index (ni tokens, ni échelle d'un framework)", "PRO-01"),
 ]
 
 TIME_CONTEXT = re.compile(

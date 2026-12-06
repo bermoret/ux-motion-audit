@@ -11,7 +11,7 @@
   --motion-ease-in: cubic-bezier(.55, 0, 1, .45);      /* sorties */
 
   /* Durées : une sortie vaut 80 % de son entrée */
-  --motion-press: 120ms;            /* appui sur un bouton */
+  --motion-press: 120ms;            /* appui sur un bouton, soulèvement d'un élément saisi */
   --motion-frequent: 120ms;         /* plafond du palier quotidien */
   --motion-menu-in: 200ms;          /* fourchette admise : 150 à 250 ms */
   --motion-menu-out: 160ms;
@@ -22,13 +22,14 @@
   --motion-success: 360ms;          /* pulsation de réussite, une seule fois */
   --motion-reveal-in: 480ms;        /* révélation, couleur, balayage, estompage */
   --motion-reveal-out: 384ms;
-  --motion-stagger: 30ms;           /* décalage entre deux lignes d'une liste */
+  --motion-stagger: 30ms;           /* décalage entre deux lignes d'une liste, et du contenu sur son conteneur */
   --motion-stagger-max: 10;         /* lignes décalées au plus (300 ms au total) */
   --motion-skeleton-loop: 1.8s;     /* cycle du reflet de squelette (1.5 à 2 s) */
   --motion-spinner-loop: .8s;       /* tour de spinner : boucle réservée aux loaders */
 
   /* Échelles et amplitudes */
   --motion-press-scale: .97;
+  --motion-lift-scale: 1.03;        /* élément saisi pour être glissé */
   --motion-popover-scale: .95;
   --motion-success-scale: 1.04;     /* plafonnée à 1 + 8 / L sur un grand bloc */
   --motion-success-max-growth: 8px;
@@ -42,6 +43,8 @@
   --ux-target-comfort: 48px;
   --ux-target-floor: 24px;          /* WCAG 2.2 AA, 2.5.8 : en dessous, bloquant */
   --ux-target-gap: 8px;
+  --ux-group-max: 7;                /* éléments de même niveau avant de regrouper */
+  --ux-row-actions-max: 3;          /* actions visibles sur une ligne, le reste sous « … » */
   --ux-dim-opacity: .4;             /* le reste quand un élément est mis en avant */
   --ux-feedback-max: 100ms;         /* retour visuel à l'appui */
   --ux-loader-delay: 400ms;         /* chargement visible au plus tard */
@@ -50,6 +53,16 @@
   --ux-progress-after: 10s;         /* progression chiffrée */
   --ux-toast-min: 5s;
   --ux-field-font-min: 16px;        /* champs sur mobile */
+
+  /*
+   * Profondeur : une seule échelle de plans. Les ombres ne sont pas ici : elles relèvent de
+   * l'identité visuelle. Range celles du projet dans 3 à 5 niveaux (--shadow-1 … --shadow-4),
+   * du plus bas au plus haut, toutes dans la même direction.
+   */
+  --z-sticky: 100;                  /* en-tête, barre collante */
+  --z-popover: 200;                 /* menu, pop-over, infobulle */
+  --z-modal: 300;
+  --z-toast: 400;                   /* notification : au-dessus de tout */
 }
 
 /*

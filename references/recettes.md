@@ -22,6 +22,10 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 16. Remplacer un ressort (RES-01)
 17. Infobulle accessible (ACC-05)
 18. Grille dense (FIT-08)
+19. Actions de ligne (HIC-06, JAK-02)
+20. Saisie tolérante et numéro par blocs (FRM-06, HIC-05)
+21. Profondeur : élévation, soulèvement, retournement (PRO-01 à PRO-03, MVT-03)
+22. Contenu qui suit, mouvement secondaire, états déclarés (MVT-04, FOC-04, MVT-05)
 
 ---
 
@@ -802,3 +806,233 @@ Calendrier, cases à cocher d'un tableau de données, nuancier : la densité se 
 ```
 
 `.cell-check` est le `<label>` autour de la case, pas l'`<input>` : un `input` ne rend pas de pseudo-élément. Deux zones agrandies voisines se touchent sans se recouvrir : avec un débord de 10 px de chaque côté, il faut au moins 20 px entre deux dessins. Sinon, agrandis la ligne plutôt que la case. À 320 px de large, sept colonnes font 41 px au mieux une fois les marges retirées : l'écart est accepté si la grille tient 44 px à 375 px, et il se note une fois, sur la grille.
+
+## 19. Actions de ligne
+
+Huit boutons répétés sur chaque ligne d'un tableau, c'est huit colonnes de bruit. Trois actions au plus restent visibles, les plus fréquentes, en icônes ; le reste va sous « … » (HIC-06). Lesquelles restent visibles est une décision de produit.
+
+```html
+<td>
+  <div class="row-actions">
+    <button type="button" class="icon-btn" aria-label="Voir la commande 96YD8Z9G">
+      <svg aria-hidden="true">…</svg>
+    </button>
+    <button type="button" class="icon-btn" aria-label="Modifier la commande 96YD8Z9G">
+      <svg aria-hidden="true">…</svg>
+    </button>
+    <button type="button" class="icon-btn" aria-label="Autres actions pour la commande 96YD8Z9G"
+            aria-haspopup="menu" aria-expanded="false" aria-controls="menu-96YD8Z9G">
+      <svg aria-hidden="true">…</svg>
+    </button>
+    <ul role="menu" id="menu-96YD8Z9G" hidden>
+      <li role="none"><button type="button" role="menuitem">Copier</button></li>
+      <li role="none"><button type="button" role="menuitem">Exporter</button></li>
+      <li role="none"><button type="button" role="menuitem">Archiver</button></li>
+      <li role="separator"></li>
+      <li role="none"><button type="button" role="menuitem" class="is-danger">Supprimer</button></li>
+    </ul>
+  </div>
+</td>
+```
+
+```css
+.row-actions { display: flex; gap: 12px; justify-content: flex-end; }
+.icon-btn {
+  position: relative;
+  inline-size: 32px; block-size: 32px; border: 0;    /* le dessin reste compact */
+}
+.icon-btn::before { content: ""; position: absolute; inset: -6px; }   /* zone de 44 px (FIT-04) */
+
+/* Révélées au survol de la ligne : seulement là où l'on survole, et toujours au focus clavier */
+@media (hover: hover) {
+  .row .row-actions { opacity: 0; transition: opacity var(--motion-frequent) var(--motion-ease-out); }
+  .row:hover .row-actions,
+  .row:focus-within .row-actions { opacity: 1; }
+}
+```
+
+- Le nom accessible porte l'objet de la ligne (« Modifier la commande 96YD8Z9G ») : sans lui, un lecteur d'écran entend cinquante fois « Modifier ». L'infobulle (recette 17) reprend le verbe seul.
+- `.row-actions` est un `<div>` dans la cellule, pas la cellule : un `<td>` en `display: flex` cesse d'être une cellule de tableau et la colonne se désaligne.
+- Aucun bouton de ligne n'a le style primaire. L'action primaire de la vue est ailleurs (« Nouvelle commande »).
+- La suppression est la dernière entrée du menu, après un séparateur. Si elle doit rester visible, elle est seule de son côté de la ligne, pas collée à « Modifier » (FIT-05).
+- Avec un écart de 12 px entre deux dessins de 32 px, les zones agrandies se touchent sans se recouvrir. Le menu suit la recette 7 (origine sur le bouton « … », Échap rend le focus) et HIC-01 (7 entrées au plus).
+- Au toucher il n'y a pas de survol : les actions restent affichées. `mesure-dom.js` signale ces boutons comme « transparents » tant que la ligne n'est pas survolée : c'est attendu.
+- Sur mobile, quand la ligne devient une carte, garde la même règle : une action au pouce, le reste sous « … ».
+
+## 20. Saisie tolérante et numéro par blocs
+
+Le champ accepte ce que les gens tapent, nettoie à la sortie du champ et avant l'envoi, et n'affiche une erreur que s'il ne sait pas interpréter (FRM-06). Jamais pendant la frappe : le curseur saute.
+
+```js
+const stripSpaces = (value) => value.replace(/[\s\u00a0\u202f]/g, '');
+
+const clean = {
+  text: (value) => value.trim().replace(/\s+/g, ' '),
+  email: (value) => value.trim(),
+  code: (value) => stripSpaces(value).toUpperCase(),              // code promo, référence
+  iban: (value) => stripSpaces(value).replace(/-/g, '').toUpperCase(),
+  // « +41 (0)79 123 45 67 » → « +41791234567 » : le (0) d'usage tombe, le + de tête reste
+  phone: (value) => value.trim().replace(/\(0\)/, '').replace(/[\s.()\/-]/g, ''),
+};
+
+/**
+ * « 1'308,50 », « 1 308.5 », « 1.308,50 », « 1,234,567 » → un nombre. `null` si ce n'est pas un montant.
+ * Un signe unique (« 1,308 ») se lit comme une décimale ; répété (« 1.234.567 »), il sépare les milliers.
+ */
+function parseAmount(raw) {
+  const text = stripSpaces(raw).replace(/['’]/g, '').replace(/^[−–]/, '-');
+  const comma = text.lastIndexOf(',');
+  const dot = text.lastIndexOf('.');
+  let decimal = '';
+  if (comma > -1 && dot > -1) decimal = comma > dot ? ',' : '.';   // les deux signes : le dernier est la décimale
+  else if (comma > -1) decimal = text.indexOf(',') === comma ? ',' : '';
+  else if (dot > -1) decimal = text.indexOf('.') === dot ? '.' : '';
+  const cut = decimal ? text.lastIndexOf(decimal) : text.length;
+  const whole = text.slice(0, cut);
+  const fraction = text.slice(cut + 1);
+  // Partie entière : des chiffres, ou des groupes de 3 séparés par un même signe. « 1.2,50 » est refusé.
+  if (!/^-?(?:\d+|\d{1,3}([.,])\d{3}(?:\1\d{3})*)$/.test(whole)) return null;
+  if (decimal && !/^\d+$/.test(fraction)) return null;
+  return Number(whole.replace(/[.,]/g, '') + (decimal ? `.${fraction}` : ''));
+}
+
+// Affichage par blocs (HIC-05) : « CH93 0076 2011 6238 5295 7 »
+const groupBy4 = (value) => value.replace(/(.{4})(?=.)/g, '$1 ');
+
+field.addEventListener('blur', () => { field.value = groupBy4(clean.iban(field.value)); });
+form.addEventListener('submit', () => { field.value = clean.iban(field.value); });
+```
+
+```html
+<!-- Un montant : pas type="number", qui refuse l'apostrophe et, selon la langue du navigateur, la virgule -->
+<input type="text" inputmode="decimal" autocomplete="off" name="montant">
+<input type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" name="iban">
+```
+
+- Sur iOS, le clavier de `inputmode="decimal"` n'a ni signe moins ni apostrophe : pour un montant qui peut être négatif, `inputmode="text"`.
+- Pas de `maxlength` sur un champ où l'on colle : un IBAN collé avec ses espaces est coupé sans un mot. La longueur se vérifie après nettoyage.
+- Un seul signe, « 1,308 » ou « 1.308 », se lit comme une décimale. C'est le bon choix dans une interface en français ; dans une interface en anglais, la virgule seule sépare les milliers. Suis la langue de l'interface, et réaffiche la valeur comprise à la sortie du champ (« 1.31 ») pour que l'erreur se voie avant l'envoi.
+- Ce nettoyage ne remplace pas celui du serveur. Si le serveur refuse encore les espaces ou la casse, le signaler : l'assouplir est une décision de produit.
+- Regrouper (HIC-05) : au-delà de 7 champs, des `<fieldset>` avec `<legend>`, 7 champs au plus par groupe. Une valeur à recopier d'un écran à l'autre (référence de paiement, code) reste affichée, avec un bouton « Copier ».
+
+## 21. Profondeur : élévation, soulèvement, retournement
+
+Une échelle de plans, et des ombres qui ne s'animent pas elles-mêmes.
+
+```css
+/* Les ombres du projet, rangées du plus bas au plus haut (PRO-01). Les z-index : motion-tokens.css. */
+.card    { box-shadow: var(--shadow-1); }
+.popover { box-shadow: var(--shadow-2); z-index: var(--z-popover); }
+.modal   { box-shadow: var(--shadow-3); z-index: var(--z-modal); }
+.toast   { box-shadow: var(--shadow-4); z-index: var(--z-toast); }
+
+/* Changement de niveau (PRO-02) : l'ombre d'arrivée est déjà peinte, on anime son opacité */
+.card { position: relative; }
+.card::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: var(--shadow-2); opacity: 0; pointer-events: none;
+  transition: opacity var(--motion-press) var(--motion-ease-out);
+}
+@media (hover: hover) { a.card:hover::after { opacity: 1; } }
+a.card:focus-visible::after { opacity: 1; }
+```
+
+Seule une carte cliquable monte au survol : une carte qui se soulève sans rien ouvrir promet une action qui n'existe pas.
+
+Élément saisi pour être glissé (MVT-03) : il se soulève, puis suit le pointeur. `scale` et `translate` sont deux propriétés distinctes, le soulèvement ne se bat pas avec le déplacement.
+
+```css
+.handle { cursor: grab; touch-action: none; }
+.item {
+  /* Au repos : la retombée (scale) et le retour à sa place (translate) sont animés */
+  transition: scale var(--motion-press) var(--motion-ease-out),
+              translate var(--motion-move) var(--motion-ease-out);
+}
+.item[data-dragging] {
+  scale: var(--motion-lift-scale);
+  cursor: grabbing;
+  z-index: var(--z-popover);
+  /* Saisi : le soulèvement est animé, le suivi du pointeur ne l'est pas */
+  transition: scale var(--motion-press) var(--motion-ease-out);
+}
+.item[data-dragging]::after { opacity: 1; }            /* un niveau d'élévation de plus */
+```
+
+```js
+let startX = 0;
+let startY = 0;
+handle.addEventListener('pointerdown', (event) => {
+  startX = event.clientX;
+  startY = event.clientY;
+  handle.setPointerCapture(event.pointerId);
+  item.toggleAttribute('data-dragging', true);         // le soulèvement est le retour à l'appui
+});
+handle.addEventListener('pointermove', (event) => {
+  if (!item.hasAttribute('data-dragging')) return;
+  item.style.translate = `${event.clientX - startX}px ${event.clientY - startY}px`;
+});
+const release = () => {
+  item.removeAttribute('data-dragging');
+  item.style.translate = '';                           // rejoint sa place, par la transition de .item
+};
+handle.addEventListener('pointerup', release);
+handle.addEventListener('pointercancel', release);
+```
+
+Au relâchement, l'élément rejoint sa place (l'ancienne, ou la nouvelle une fois la liste réordonnée) en `--motion-move`, sans rebond. Un équivalent au clavier existe (ACC-04) : boutons « Monter » et « Descendre », ou Espace puis flèches.
+
+Carte qui se retourne (PRO-03) :
+
+```css
+.flip { perspective: 800px; }
+.flip__inner {
+  position: relative; transform-style: preserve-3d;
+  transition: transform var(--motion-move) var(--motion-ease-in-out);
+}
+.flip[data-flipped] .flip__inner { transform: rotateY(180deg); }
+.flip__face { backface-visibility: hidden; }
+.flip__face--back { position: absolute; inset: 0; transform: rotateY(180deg); }
+```
+
+La face cachée reçoit `inert` : ni focus, ni lecture. Sous reduced motion, la bascule devient un fondu enchaîné (recette 8).
+
+## 22. Contenu qui suit, mouvement secondaire, états déclarés
+
+Le contenu d'un conteneur qui entre le suit d'un cran, sur la même courbe, sans dépasser sa place (MVT-04) :
+
+```css
+.panel       { animation: panel-in var(--motion-popover-in) var(--motion-ease-out) both; }
+.panel > *   { animation: content-follow var(--motion-popover-in) var(--motion-ease-out) var(--motion-stagger) both; }
+@keyframes panel-in       { from { opacity: 0; transform: scale(var(--motion-popover-scale)); } }
+@keyframes content-follow { from { opacity: 0; transform: translateY(4px); } }
+```
+
+Rien d'obligatoire : un contenu qui entre avec son conteneur est conforme. Au palier quotidien, pas de décalage du tout.
+
+Mouvement secondaire (FOC-04) : un seul, plus petit que l'action, jamais avant elle.
+
+```css
+/* La flèche d'un bouton avance au survol */
+.btn__arrow { transition: translate var(--motion-press) var(--motion-ease-out); }
+@media (hover: hover) { .btn:hover .btn__arrow { translate: 2px 0; } }
+```
+
+```js
+// Web Animations ne lit pas les variables CSS : on va chercher les tokens (TRA-10)
+const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const ms = (name) => parseFloat(token(name)) * (token(name).endsWith('ms') ? 1 : 1000);
+
+// Le compteur du panier pulse quand l'article est arrivé, pas quand il part
+const flight = item.animate(path, { duration: ms('--motion-move'), easing: token('--motion-ease-in-out') });
+flight.finished.then(() => pulse(cartBadge));          // la pulsation de la recette 12
+```
+
+États déclarés (MVT-05) : le mouvement relie deux états, le navigateur calcule les images entre les deux, et le retour passe par le même chemin.
+
+| Avant | Après |
+|---|---|
+| `setInterval(() => { box.style.left = ++x + 'px'; }, 16)` | `box.toggleAttribute('data-open')` et `transition: transform var(--motion-move) var(--motion-ease-in-out)` |
+| une boucle `requestAnimationFrame` qui fait varier l'opacité | `element.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms('--motion-menu-in'), easing: token('--motion-ease-out') })` |
+| une animation d'ouverture et une autre, différente, de fermeture | un seul attribut d'état ; la sortie reprend le chemin de l'entrée, 20 % plus courte (TRA-03) |
+
+Une boucle `requestAnimationFrame` reste la bonne réponse pour suivre un geste : glissement, défilement, effet élastique.

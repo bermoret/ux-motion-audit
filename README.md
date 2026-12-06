@@ -17,26 +17,53 @@ Il sert aussi de référentiel quand on conçoit ou code une interface neuve.
 
 ## Le référentiel
 
-88 règles identifiées, en 14 familles :
+101 règles identifiées, en 16 familles :
 
 | Famille | Exemples |
 |---|---|
 | A. Cibles et placement (Fitts) | cibles de 44 × 44 px au moins, action principale la plus grosse et la plus proche |
-| B. Choix (Hick) | 7 entrées par menu au plus, une seule action primaire par vue |
+| B. Choix (Hick, Miller) | 7 entrées par menu au plus, une seule action primaire par vue, 3 actions visibles par ligne de tableau, paquets de 7 |
 | C. Réactivité (Doherty) | retour à l'appui en moins de 100 ms, réponse en moins de 400 ms, INP ≤ 200 ms |
 | D. États de chargement | loader dans le bouton, squelette pour les sections, quatre états par zone asynchrone |
 | E. Transitions | trois courbes, un barème de durées, sorties 20 % plus courtes que les entrées |
 | F. Pop-overs et menus | échelle 0.95, origine sur le déclencheur, Échap rend le focus |
-| G. Objets en mouvement | trajectoire courbe, étirement de 12 % |
+| G. Objets en mouvement | trajectoire courbe, étirement de 12 %, soulèvement à la saisie, contenu qui suit son conteneur |
 | H. Réussite | une seule pulsation (1.04, 360 ms) sur l'élément qui réussit |
 | I. Pas de ressort | aucun rebond, sauf l'effet élastique en bout de glissement |
 | J. Changements d'état | fondu enchaîné qui se chevauche, élément qui se transforme au lieu d'être remplacé |
 | K. Entrée par masque | balayage `clip-path` en 480 ms |
-| L. Un seul point à la fois, fréquence | le reste à 40 % d'opacité ; plus une action est fréquente, moins elle est animée |
+| L. Un seul point à la fois, fréquence | le reste à 40 % d'opacité ; un seul mouvement secondaire ; plus une action est fréquente, moins elle est animée |
 | M. Accessibilité | `prefers-reduced-motion`, focus visible, clavier, annonces d'état |
-| N. Formulaires, erreurs, notifications | labels visibles, validation à la sortie du champ, annulation plutôt que confirmation |
+| N. Formulaires, erreurs, notifications | labels visibles, validation à la sortie du champ, saisie tolérante (Postel), annulation plutôt que confirmation |
+| O. Profondeur | échelle d'ombres et de `z-index`, pas de `box-shadow` animé, perspective pour la 3D |
+| P. Conventions (Jakob) | repères là où on les attend, icônes au sens habituel avec un nom accessible, même composant = même comportement |
 
 Le détail est dans [`SKILL.md`](SKILL.md).
+
+### Les douze principes d'animation et les lois d'UX
+
+Où retrouver chaque principe classique dans le référentiel. Le parti pris reste le même : sobre et rapide. Trois principes sont donc repris dans une forme bornée, sans recul ni rebond.
+
+| Principe | Règles | Forme retenue |
+|---|---|---|
+| Squash & stretch | MVT-02 | étirement de 12 % en milieu de course |
+| Anticipation | MVT-03, TRA-06 | un changement d'état (appui à 0.97, soulèvement à la saisie), jamais un recul |
+| Staging | FOC-01, FOC-02 | une seule mise en avant, le reste à 40 % |
+| Pose to pose | MVT-05, DOH-08 | deux états déclarés, rejouables à l'envers |
+| Follow through | MVT-04, TRA-05 | le contenu suit son conteneur de 30 ms, sans dépassement |
+| Slow in & slow out | TRA-01 à TRA-03 | trois courbes : entrée, déplacement, sortie |
+| Arcs | MVT-01 | trajectoire courbe |
+| Secondary action | FOC-04 | un seul, plus petit, jamais avant l'action |
+| Timing | TRA-04, TRA-07, FRQ-01 à FRQ-04 | barème de durées, paliers de fréquence |
+| Exaggeration | SUC-01 à SUC-03, DOH-01 | pulsation de 1.04, une fois |
+| Solid drawing | PRO-01 à PRO-03 | échelle de plans, perspective |
+| Appeal | aucune règle propre | c'est ce qui reste quand les autres tiennent : TRA-10, CHG-15, JAK-03 |
+| Loi de Fitts, zones agrandies | FIT-01 à FIT-08 | |
+| Loi de Hick | HIC-01 à HIC-04, HIC-06 | |
+| Loi de Miller | HIC-05 | |
+| Seuil de Doherty | DOH-01 à DOH-08 | |
+| Loi de Postel | FRM-06 | |
+| Loi de Jakob | JAK-01 à JAK-03 | |
 
 ## Contenu
 
@@ -81,7 +108,7 @@ node scripts/mesure-emulee.mjs --help
 
 `mesure-emulee.mjs` pilote un Chrome installé, sans fenêtre et sans dépendance : il mesure chaque vue à 1280 et 375 px, puis ce qui bouge encore sous mouvement réduit, ce que la vue affiche en 3G lente, quand l'API tombe ou ne répond plus, et la fluidité avec un processeur ralenti ×4. Il n'écrit rien dans le projet audité.
 
-`scripts/mesure-dom.js` se colle aussi dans la console du navigateur. Il renvoie la taille réelle de chaque cible (zones agrandies par pseudo-élément comprises), les zones mortes entre cibles voisines, les transitions et animations calculées, les menus de plus de 7 entrées et ce qui bouge encore sous `prefers-reduced-motion`. Il traverse les shadow roots ouverts (composants web, Lit, Stencil) ; les shadow roots fermés et les iframes ne sont pas lus.
+`scripts/mesure-dom.js` se colle aussi dans la console du navigateur. Il renvoie la taille réelle de chaque cible (zones agrandies par pseudo-élément comprises), les zones mortes entre cibles voisines, les transitions et animations calculées, les menus de plus de 7 entrées, les lignes de tableau qui montrent plus de 3 actions, les boutons sans nom accessible, les ombres et `z-index` distincts, et ce qui bouge encore sous `prefers-reduced-motion`. Il traverse les shadow roots ouverts (composants web, Lit, Stencil) ; les shadow roots fermés et les iframes ne sont pas lus.
 
 ## Le barème en bref
 
@@ -106,7 +133,9 @@ Courbes : entrée `cubic-bezier(.22,1,.36,1)`, déplacement `cubic-bezier(.65,0,
 - `aria-busy`, MDN : <https://developer.mozilla.org/docs/Web/Accessibility/ARIA/Attributes/aria-busy>
 - `prefers-reduced-motion`, web.dev : <https://web.dev/prefers-reduced-motion/>
 - View Transitions, état 2025, Chrome for Developers : <https://developer.chrome.com/blog/view-transitions-in-2025>
-- Lois de Fitts et de Hick, seuil de Doherty : les trois lois d'interaction qui ouvrent le référentiel.
+- Lois de Fitts, de Hick, de Miller, de Postel et de Jakob, seuil de Doherty : <https://lawsofux.com/>
+- Les douze principes d'animation : Frank Thomas et Ollie Johnston, *The Illusion of Life*, 1981.
+- Nom, rôle et valeur des composants, WCAG 4.1.2 : <https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html>
 
 ## Licence
 
