@@ -6,6 +6,16 @@
  * À relancer pour chaque vue, à 375 px et 1280 px de large, dans chaque état ouvert
  * (menu déplié, modale ouverte), puis avec prefers-reduced-motion émulé.
  *
+ * Shadow DOM : le script traverse les shadow roots ouverts (composants web, Lit,
+ * Stencil…). Chaque élément est décrit avec la chaîne de ses hôtes
+ * (« carte>bouton » div.piste). Les shadow roots fermés et les iframes ne sont pas lus.
+ *
+ * Pour mesurer la zone réelle d'une cible, le script la fait défiler dans la fenêtre,
+ * la sonde, puis remet chaque défilement où il était : la page peut bouger un instant.
+ *
+ * Pour limiter la mesure à une partie de la page, poser avant de lancer :
+ *   window.__uxAuditScope = document.querySelector('main')   (un élément ou un sélecteur)
+ *
  * Le script mesure, il ne juge pas tout : chaque entrée signalée se confirme à la source.
  */
 (() => {
@@ -31,6 +41,55 @@
 
   const round = (n) => Math.round(n * 10) / 10;
 
+  // ---------- Parcours du document, shadow roots ouverts compris ----------
+  const scopeOption = window.__uxAuditScope;
+  const scope = scopeOption instanceof Element
+    ? scopeOption
+    : (typeof scopeOption === 'string' && document.querySelector(scopeOption)) || document.body;
+
+  const all = [];        // tous les éléments du périmètre, dans l'ordre du document
+  const shadowRoots = []; // les shadow roots rencontrés
+  const collect = (root) => {
+    for (const el of root.querySelectorAll('*')) {
+      all.push(el);
+      if (el.shadowRoot) {
+        shadowRoots.push(el.shadowRoot);
+        collect(el.shadowRoot);
+      }
+    }
+  };
+  all.push(scope);
+  if (scope.shadowRoot) {
+    shadowRoots.push(scope.shadowRoot);
+    collect(scope.shadowRoot);
+  }
+  collect(scope);
+
+  /** Parent dans l'arbre composé : d'un shadow root, on remonte à son hôte. */
+  const parentOf = (node) => (node.parentNode instanceof ShadowRoot ? node.parentNode.host : node.parentNode);
+  /** `el` contient-il `node`, en traversant les shadow roots ? */
+  const holds = (el, node) => {
+    for (let n = node; n; n = parentOf(n)) if (n === el) return true;
+    return false;
+  };
+  /** Élément le plus profond sous un point : `elementFromPoint` s'arrête à l'hôte. */
+  const deepElementFromPoint = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    while (el && el.shadowRoot) {
+      const inner = el.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === el) break;
+      el = inner;
+    }
+    return el;
+  };
+  const hostChain = (el) => {
+    const hosts = [];
+    for (let root = el.getRootNode(); root instanceof ShadowRoot; root = root.host.getRootNode()) {
+      hosts.unshift(root.host.tagName.toLowerCase());
+    }
+    return hosts.join('>');
+  };
+
   const describe = (el) => {
     const parts = [];
     let node = el;
@@ -40,9 +99,10 @@
       const cls = typeof node.className === 'string' ? node.className.trim().split(/\s+/).filter(Boolean).slice(0, 2) : [];
       if (cls.length) part += '.' + cls.join('.');
       parts.unshift(part);
-      node = node.parentElement;
+      node = node.parentElement; // s'arrête au bord du shadow root : les hôtes sont dans le préfixe
     }
-    return parts.join(' > ');
+    const hosts = hostChain(el);
+    return hosts ? `${hosts} » ${parts.join(' > ')}` : parts.join(' > ');
   };
 
   const labelOf = (el) => (
@@ -59,21 +119,52 @@
 
   const inViewport = (x, y) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight;
 
+  // ---------- Défilement : amener une cible à l'écran, puis tout remettre ----------
+  const scrollersOf = (el) => {
+    const list = [];
+    for (let node = parentOf(el); node && node.nodeType === 1; node = parentOf(node)) {
+      if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+        list.push([node, node.scrollLeft, node.scrollTop]);
+      }
+    }
+    return list;
+  };
+  /** Exécute `measure` avec `el` au centre de la fenêtre, puis restaure les défilements. */
+  const inView = (el, measure) => {
+    const pageX = scrollX;
+    const pageY = scrollY;
+    const scrollers = scrollersOf(el);
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+    try {
+      return measure();
+    } finally {
+      scrollers.forEach(([node, left, top]) => { node.scrollLeft = left; node.scrollTop = top; });
+      scrollTo(pageX, pageY);
+    }
+  };
+
   // Zone cliquable réelle : on sonde autour du centre tant que le point touche encore la cible
   // (ses pseudo-éléments comptent, ce qui capte les zones agrandies par ::before / ::after).
-  const hitArea = (el, rect) => {
+  const owns = (el, x, y) => {
+    if (!inViewport(x, y)) return false;
+    const hit = deepElementFromPoint(x, y);
+    if (!hit) return false;
+    if (holds(el, hit)) return true;
+    const label = hit.closest && hit.closest('label');
+    return !!label && label.control === el;
+  };
+  const hitArea = (el) => inView(el, () => {
+    const rect = el.getBoundingClientRect();
+    const drawn = { largeur: round(rect.width), hauteur: round(rect.height) };
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    if (!inViewport(cx, cy)) return { mesure: 'hors écran', largeur: round(rect.width), hauteur: round(rect.height) };
-    const owns = (x, y) => {
-      if (!inViewport(x, y)) return false;
-      const hit = document.elementFromPoint(x, y);
-      return !!hit && (hit === el || el.contains(hit) || (hit.closest && hit.closest('label') && hit.closest('label').control === el));
-    };
-    if (!owns(cx, cy)) return { mesure: 'recouvert', largeur: round(rect.width), hauteur: round(rect.height) };
+    // Une cible inerte (pointer-events: none) ne répond à aucun point : on garde son dessin.
+    if (getComputedStyle(el).pointerEvents === 'none') return { mesure: 'inerte', ...drawn };
+    if (!inViewport(cx, cy)) return { mesure: 'hors écran', ...drawn };
+    if (!owns(el, cx, cy)) return { mesure: 'recouvert', ...drawn };
     const reach = (dx, dy) => {
       let distance = 0;
-      while (distance < 40 && owns(cx + dx * (distance + 1), cy + dy * (distance + 1))) distance += 1;
+      while (distance < 40 && owns(el, cx + dx * (distance + 1), cy + dy * (distance + 1))) distance += 1;
       return distance;
     };
     return {
@@ -81,7 +172,7 @@
       largeur: reach(-1, 0) + reach(1, 0) + 1,
       hauteur: reach(0, -1) + reach(0, 1) + 1,
     };
-  };
+  });
 
   const isInlineLink = (el) => {
     if (el.tagName !== 'A') return false;
@@ -91,10 +182,10 @@
   };
 
   // ---------- Cibles ----------
-  const elements = [...new Set(document.querySelectorAll(TARGET_SELECTOR))].filter(isVisible);
+  const elements = all.filter((el) => el.matches(TARGET_SELECTOR)).filter(isVisible);
   const targets = elements.map((el) => {
     const rect = el.getBoundingClientRect();
-    const area = hitArea(el, rect);
+    const area = hitArea(el);
     const width = Math.max(round(rect.width), area.largeur);
     const height = Math.max(round(rect.height), area.hauteur);
     const smallest = Math.min(width, height);
@@ -109,11 +200,17 @@
     else if (smallest < TARGET_MIN) verdict = 'sous 44 px';
     return {
       element: describe(el), libelle: labelOf(el), largeur: width, hauteur: height,
-      dessin: `${round(rect.width)}×${round(rect.height)}`, mesure: area.mesure, verdict, transparent, rect,
+      dessin: `${round(rect.width)}×${round(rect.height)}`, mesure: area.mesure, verdict, transparent,
+      // Position dans la page, pour comparer deux cibles sans dépendre du défilement.
+      rect: { left: rect.left + scrollX, right: rect.right + scrollX, top: rect.top + scrollY, bottom: rect.bottom + scrollY },
     };
   });
 
+  // Deux cibles à moins de 8 px : zone morte, ou zones qui se touchent ? Le dessin ne le dit
+  // pas (une zone agrandie par pseudo-élément comble l'écart). On sonde le milieu de
+  // l'interstice : s'il appartient à l'une des deux cibles, elles sont jointives.
   const gaps = [];
+  let joined = 0;
   for (let i = 0; i < targets.length; i += 1) {
     for (let j = i + 1; j < targets.length; j += 1) {
       const a = targets[i].rect;
@@ -121,10 +218,22 @@
       const dx = Math.max(0, Math.max(a.left, b.left) - Math.min(a.right, b.right));
       const dy = Math.max(0, Math.max(a.top, b.top) - Math.min(a.bottom, b.bottom));
       const gap = Math.hypot(dx, dy);
-      const nested = elements[i].contains(elements[j]) || elements[j].contains(elements[i]);
-      if (!nested && gap > 0 && gap < GAP_MIN) {
-        gaps.push({ a: targets[i].element, b: targets[j].element, ecart: round(gap) });
-      }
+      if (!(gap > 0 && gap < GAP_MIN)) continue;
+      if (holds(elements[i], elements[j]) || holds(elements[j], elements[i])) continue;
+      const probe = inView(elements[i], () => {
+        const ra = elements[i].getBoundingClientRect();
+        const rb = elements[j].getBoundingClientRect();
+        const mid = (lowA, highA, lowB, highB, apart) => (apart
+          ? (Math.min(highA, highB) + Math.max(lowA, lowB)) / 2 // milieu de l'interstice
+          : (Math.max(lowA, lowB) + Math.min(highA, highB)) / 2); // milieu du recouvrement
+        const x = mid(ra.left, ra.right, rb.left, rb.right, dx > 0);
+        const y = mid(ra.top, ra.bottom, rb.top, rb.bottom, dy > 0);
+        if (!inViewport(x, y)) return 'non sondé';
+        const hit = deepElementFromPoint(x, y);
+        return hit && (holds(elements[i], hit) || holds(elements[j], hit)) ? 'jointives' : 'zone morte';
+      });
+      if (probe === 'jointives') { joined += 1; continue; }
+      gaps.push({ a: targets[i].element, b: targets[j].element, ecart: round(gap), sondage: probe });
     }
   }
   targets.forEach((target) => { delete target.rect; });
@@ -157,15 +266,15 @@
     if (!signatures.has(key)) signatures.set(key, { ...entry, occurrences: 0, exemples: [] });
     const item = signatures.get(key);
     item.occurrences += 1;
-    if (item.exemples.length < 3) item.exemples.push(describe(el));
+    const where = describe(el);
+    if (item.exemples.length < 3 && !item.exemples.includes(where)) item.exemples.push(where);
   };
 
   const stillMoving = [];
-  const scope = document.querySelectorAll('body, body *');
-  scope.forEach((el) => {
-    const targetsToRead = [[el, null], [el, '::before'], [el, '::after']];
-    targetsToRead.forEach(([node, pseudo]) => {
-      const style = getComputedStyle(node, pseudo);
+  const movingRoots = new Set(); // racines (document ou shadow root) où quelque chose bouge
+  all.forEach((el) => {
+    [null, '::before', '::after'].forEach((pseudo) => {
+      const style = getComputedStyle(el, pseudo);
       if (pseudo && style.content === 'none') return;
       const suffix = pseudo || '';
 
@@ -183,6 +292,7 @@
             type: 'transition', propriete: property, duree: ms, verdictDuree: judgeDuration(ms),
             courbe: curve, verdictCourbe: judgeCurve(curve), alertes: flags,
           }, el);
+          movingRoots.add(el.getRootNode());
           if (ms > 1) stillMoving.push(`${describe(el)}${suffix} : transition ${property} ${ms} ms`);
         });
       }
@@ -202,6 +312,7 @@
             type: 'animation', nom: name, duree: ms, verdictDuree: judgeDuration(ms),
             courbe: curve, verdictCourbe: judgeCurve(curve), repetitions: count, alertes: flags,
           }, el);
+          movingRoots.add(el.getRootNode());
           if (ms > 1) stillMoving.push(`${describe(el)}${suffix} : animation ${name} ${ms} ms`);
         });
       }
@@ -209,54 +320,72 @@
   });
 
   // ---------- Feuilles de style : reduced motion, focus, survol ----------
+  // Une feuille du document ne s'applique pas dans un shadow root : chaque racine est lue à part
+  // (feuilles liées et feuilles adoptées), et une racine qui bouge sans règle reduced-motion
+  // est signalée.
   let reducedMotionRules = 0;
   let hoverMediaRules = 0;
   let unreadableSheets = 0;
   let focusVisibleRules = 0;
   let hoverRulesOutsideMedia = 0;
   const outlineRemoved = [];
-  const walk = (rules, insideHoverMedia) => {
+  const outlineNoneElsewhere = [];
+  const rootsWithoutReducedMotion = [];
+  const rootName = (root) => (root instanceof ShadowRoot ? root.host.tagName.toLowerCase() : 'document');
+  const push = (list, value, max = 40) => { if (list.length < max && !list.includes(value)) list.push(value); };
+
+  const walk = (rules, insideHoverMedia, state) => {
     [...rules].forEach((rule) => {
       const condition = rule.conditionText || (rule.media && rule.media.mediaText) || '';
-      if (condition.includes('prefers-reduced-motion')) reducedMotionRules += 1;
+      if (condition.includes('prefers-reduced-motion')) { reducedMotionRules += 1; state.reducedMotion = true; }
       const hoverMedia = insideHoverMedia || /\(\s*(any-)?hover\s*:\s*hover\s*\)/.test(condition);
       if (hoverMedia && !insideHoverMedia) hoverMediaRules += 1;
       if (rule.selectorText && rule.style) {
+        const where = state.name === 'document' ? rule.selectorText : `${state.name} » ${rule.selectorText}`;
         if (rule.selectorText.includes(':focus-visible')) focusVisibleRules += 1;
         if (rule.selectorText.includes(':hover') && !hoverMedia) hoverRulesOutsideMedia += 1;
+        const noOutline = rule.style.outlineStyle === 'none' || rule.style.outlineWidth === '0px' || rule.style.outline === 'none';
         if (/:focus(?!-within)/.test(rule.selectorText)) {
-          const noOutline = rule.style.outlineStyle === 'none' || rule.style.outlineWidth === '0px' || rule.style.outline === 'none';
           const replaced = rule.style.boxShadow || rule.style.borderColor || rule.style.backgroundColor;
-          if (noOutline && !replaced && outlineRemoved.length < 40) outlineRemoved.push(rule.selectorText);
+          if (noOutline && !replaced) push(outlineRemoved, where);
+        } else if (noOutline) {
+          // Contour retiré hors focus : conforme seulement si une règle :focus-visible le remplace.
+          push(outlineNoneElsewhere, where);
         }
       }
-      if (rule.cssRules) walk(rule.cssRules, hoverMedia);
+      if (rule.cssRules) walk(rule.cssRules, hoverMedia, state);
     });
   };
-  [...document.styleSheets].forEach((sheet) => {
-    try { walk(sheet.cssRules, false); } catch (error) { unreadableSheets += 1; }
+  [document, ...shadowRoots].forEach((root) => {
+    const state = { name: rootName(root), reducedMotion: false };
+    [...(root.styleSheets || []), ...(root.adoptedStyleSheets || [])].forEach((sheet) => {
+      try { walk(sheet.cssRules, false, state); } catch (error) { unreadableSheets += 1; }
+    });
+    if (!state.reducedMotion && movingRoots.has(root)) push(rootsWithoutReducedMotion, state.name, 200);
   });
 
   // ---------- Menus et choix ----------
   const menus = [];
-  document.querySelectorAll('[role="menu"], [role="listbox"], [role="tablist"], nav ul, nav ol, select').forEach((menu) => {
-    if (!isVisible(menu)) return;
-    const items = menu.matches('select')
-      ? menu.querySelectorAll('option')
-      : menu.querySelectorAll(':scope > li, :scope > [role="menuitem"], :scope > [role="option"], :scope > [role="tab"], :scope > * > [role="menuitem"]');
-    if (items.length > MENU_MAX) menus.push({ element: describe(menu), entrees: items.length });
-  });
+  all.filter((el) => el.matches('[role="menu"], [role="listbox"], [role="tablist"], [role="radiogroup"], nav ul, nav ol, select'))
+    .filter(isVisible)
+    .forEach((menu) => {
+      const items = menu.matches('select')
+        ? menu.querySelectorAll('option')
+        : menu.querySelectorAll(':scope > li, :scope > [role="menuitem"], :scope > [role="option"], :scope > [role="tab"], :scope > [role="radio"], :scope > * > [role="menuitem"]');
+      if (items.length > MENU_MAX) menus.push({ element: describe(menu), entrees: items.length });
+    });
 
   // ---------- Chargement et annonces ----------
-  const count = (selector) => document.querySelectorAll(selector).length;
+  const count = (selector) => all.filter((el) => el.matches(selector)).length;
   const viewport = document.querySelector('meta[name="viewport"]');
   const viewportContent = viewport ? viewport.getAttribute('content') || '' : '';
-  const smallFields = [...document.querySelectorAll('input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]), select, textarea')]
-    .filter(isVisible)
+  const fields = all.filter((el) => el.matches('input:not([type="hidden"]), select, textarea')).filter(isVisible);
+  const smallFields = fields
+    .filter((el) => !/^(checkbox|radio|range|submit|button)$/.test(el.type || ''))
     .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
     .map((el) => ({ element: describe(el), taille: getComputedStyle(el).fontSize }));
-  const unlabeledFields = [...document.querySelectorAll('input:not([type="hidden"]):not([type="submit"]):not([type="button"]), select, textarea')]
-    .filter(isVisible)
+  const unlabeledFields = fields
+    .filter((el) => !/^(submit|button)$/.test(el.type || ''))
     .filter((el) => !(el.labels && el.labels.length) && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
     .map(describe);
 
@@ -269,27 +398,41 @@
     page: location.href,
     fenetre: `${innerWidth}×${innerHeight}`,
     synthese: {
+      elements: all.length,
+      racinesShadow: shadowRoots.length,
       cibles: targets.length,
       ciblesSous44: small.length,
       ciblesSous24: tiny.length,
       ciblesTropProches: gaps.length,
+      ciblesJointives: joined,
       ciblesTransparentes: targets.filter((t) => t.transparent).length,
+      ciblesNonSondees: targets.filter((t) => t.mesure !== 'sondée').length,
       mouvementsDistincts: movements.length,
       mouvementsHorsBareme: movements.filter((m) => m.verdictDuree.includes('hors') || m.verdictDuree.includes('HORS')).length,
       courbesHorsReferentiel: movements.filter((m) => m.verdictCourbe.toLowerCase().includes('hors')).length,
       menusDePlusDe7: menus.length,
       reglesReducedMotion: reducedMotionRules,
+      racinesSansReducedMotion: rootsWithoutReducedMotion.length,
       feuillesIllisibles: unreadableSheets,
     },
+    // `mesure` : « sondée » = zone réelle ; « recouvert », « inerte » ou « hors écran » = le dessin
+    // seul, à confirmer à la main. `tropProches` : seulement les zones mortes confirmées par sondage.
     cibles: { sous24: tiny, sous44: small, tropProches: gaps, toutes: targets },
     mouvements: movements,
     reducedMotion: {
       actifMaintenant: reducedNow,
       reglesDansLesFeuilles: reducedMotionRules,
+      // Racines (document ou hôte d'un shadow root) où quelque chose bouge sans aucune règle
+      // prefers-reduced-motion. Un mouvement piloté en JavaScript ne se voit pas ici.
+      racinesSansRegle: rootsWithoutReducedMotion,
       // Sous reduced motion émulé, cette liste doit être vide (ACC-01).
       mouvementsEncoreActifs: reducedNow ? stillMoving.slice(0, 200) : 'émuler prefers-reduced-motion: reduce puis relancer',
     },
-    focus: { reglesFocusVisible: focusVisibleRules, contourSupprimeSansRemplacement: outlineRemoved },
+    focus: {
+      reglesFocusVisible: focusVisibleRules,
+      contourSupprimeSansRemplacement: outlineRemoved,
+      contourRetireHorsFocus: outlineNoneElsewhere,
+    },
     survol: { reglesHoverHorsMedia: hoverRulesOutsideMedia, mediasHover: hoverMediaRules },
     menus,
     chargement: {

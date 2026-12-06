@@ -72,7 +72,7 @@ Les deux scripts s'utilisent aussi seuls :
 python3 scripts/inventaire.py ./src --out inventaire.md
 ```
 
-`scripts/mesure-dom.js` se colle dans la console du navigateur. Il renvoie la taille réelle de chaque cible (zones agrandies par pseudo-élément comprises), les transitions et animations calculées, les menus de plus de 7 entrées et ce qui bouge encore sous `prefers-reduced-motion`.
+`scripts/mesure-dom.js` se colle dans la console du navigateur. Il renvoie la taille réelle de chaque cible (zones agrandies par pseudo-élément comprises), les zones mortes entre cibles voisines, les transitions et animations calculées, les menus de plus de 7 entrées et ce qui bouge encore sous `prefers-reduced-motion`. Il traverse les shadow roots ouverts (composants web, Lit, Stencil) ; les shadow roots fermés et les iframes ne sont pas lus.
 
 ## Le barème en bref
 
