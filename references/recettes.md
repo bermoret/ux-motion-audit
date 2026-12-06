@@ -20,6 +20,8 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 14. Objet en mouvement et effet élastique (MVT-01, MVT-02, RES-02)
 15. Focus, survol, clavier (ACC-03, ACC-05, FRQ-01)
 16. Remplacer un ressort (RES-01)
+17. Infobulle accessible (ACC-05)
+18. Grille dense (FIT-08)
 
 ---
 
@@ -233,6 +235,26 @@ function Button({ pending = false, onClick, children, ...props }: ButtonProps) {
 
 Avec les actions de formulaire React, `pending` vient de `useFormStatus()` ou de `useActionState()`.
 
+`aria-disabled` ne bloque rien tout seul : le navigateur soumet encore le formulaire sur Entrée ou au clic. Garde aussi la soumission, pas seulement le clic, et prouve-le par un test (deux appuis rapides, une seule requête). La garde tient dans une ref, parce que l'état React peut avoir un rendu de retard entre deux appuis sur Entrée.
+
+```tsx
+const [state, action, pending] = useActionState(save, initial);   // dans le composant du formulaire
+const sending = useRef(false);
+useEffect(() => { if (!pending) sending.current = false; }, [pending]);
+
+<form
+  action={action}
+  onSubmit={(event) => {
+    if (sending.current) { event.preventDefault(); return; }
+    sending.current = true;
+  }}
+>
+```
+
+`useFormStatus()` ne se lit que dans un enfant du `<form>` : il sert au bouton, pas à cette garde.
+
+Un bouton désactivé parce que le formulaire est invalide, ou parce que son action entre en conflit avec celle en cours (CHG-07), peut rester `disabled` : la règle vise le bouton qui attend sa propre réponse.
+
 ## 4. Squelette de section
 
 Le squelette a la forme du contenu : mêmes blocs, mêmes dimensions, même nombre de lignes que ce qui va arriver.
@@ -309,6 +331,42 @@ React : un squelette par frontière `Suspense`, pour que chaque bloc arrive dès
 <Suspense fallback={<OrdersSkeleton />}><Orders /></Suspense>
 <Suspense fallback={<StatsSkeleton />}><Stats /></Suspense>
 ```
+
+Sous `Suspense`, React démonte le squelette à l'instant où le contenu arrive : le chevauchement n'est pas possible sans View Transitions. Fais entrer le contenu en fondu, sur un squelette de même forme pour que rien ne se décale, et note l'écart à CHG-14 une seule fois, en mineur, au niveau de la frontière. Ne le compte pas zone par zone.
+
+```css
+.orders__list { animation: content-in var(--motion-reveal-in) var(--motion-ease-out) both; }
+@keyframes content-in { from { opacity: 0; } }
+```
+
+Pour une zone chargée côté client, le vrai fondu enchaîné tient en un hook : le squelette reste monté le temps de sa sortie, dans la même cellule de grille que le contenu.
+
+```tsx
+/** Vrai tant que `active`, puis encore `duration` ms : le temps de la sortie. */
+function useLingering(active: boolean, duration = 384) {
+  const [present, setPresent] = useState(active);
+  useEffect(() => {
+    if (active) { setPresent(true); return; }
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const t = setTimeout(() => setPresent(false), reduced ? 0 : duration);
+    return () => clearTimeout(t);
+  }, [active, duration]);
+  return active || present;   // vrai dès le premier rendu actif, sans attendre l'effet
+}
+
+function OrdersZone({ zone }: { zone: Zone<Order[]> }) {
+  const loading = zone.state === 'loading';
+  const skeleton = useLingering(loading);
+  return (
+    <div className="swap" aria-busy={loading}>
+      {skeleton && <OrdersSkeleton data-state={loading ? undefined : 'out'} aria-hidden />}
+      {zone.state === 'ready' && <OrdersList className="orders__list" orders={zone.data} />}
+    </div>
+  );
+}
+```
+
+`.swap` et `[data-state="out"]` sont ceux de la recette 8 : ils font sortir le squelette. Le contenu, lui, vient d'être monté, donc aucune transition ne joue pour lui : c'est l'animation `content-in` de `.orders__list`, juste au-dessus, qui le fait entrer pendant que le squelette sort.
 
 Rafraîchissement de données déjà affichées (CHG-17) : garde le contenu, baisse-le légèrement et signale-le.
 
@@ -655,3 +713,92 @@ Motion anime par défaut les transformations avec un ressort. Donne une durée e
 | `cubic-bezier(.34, 1.56, .64, 1)` (dépasse 1) | `cubic-bezier(.22, 1, .36, 1)` |
 | `transition: all .3s ease` | `transition: opacity 200ms cubic-bezier(.22,1,.36,1), transform 200ms cubic-bezier(.22,1,.36,1)` |
 | `transition: height 300ms` | animer `transform` ou `clip-path` sur le contenu, ou passer par une View Transition |
+
+## 17. Infobulle accessible
+
+Un `title=` ne se lit ni au clavier ni au toucher. Deux cas, deux réponses.
+
+Le `title` ne fait que **nommer** un bouton à icône : remplace-le par `aria-label`, rien d'autre.
+
+Le `title` porte une **information** (détail d'une cellule, valeur complète d'un texte tronqué, explication d'un sigle) : il lui faut une infobulle qui s'ouvre au survol, au focus et au toucher, et qui se ferme à Échap. L'information garde la même discrétion qu'avant : elle ne s'affiche pas en clair dans la page. Si elle peut être personnelle (remarque, note, montant), ne la rends pas plus visible qu'elle ne l'était sans décision de produit.
+
+```html
+<span class="tip">
+  <button type="button" class="tip__trigger" aria-describedby="tip-zone2">Zone 2</button>
+  <span role="tooltip" id="tip-zone2" class="tip__bubble">32 min entre 60 et 70 % de la FC max</span>
+</span>
+```
+
+```css
+.tip { position: relative; display: inline-block; }
+.tip__bubble {
+  position: absolute; inset-block-end: calc(100% + 6px); inset-inline-start: 0;
+  opacity: 0; visibility: hidden; transform: scale(var(--motion-popover-scale));
+  transform-origin: bottom left;                     /* part du déclencheur (POP-02) */
+  transition: opacity var(--motion-popover-out) var(--motion-ease-in),
+              transform var(--motion-popover-out) var(--motion-ease-in),
+              visibility 0s var(--motion-popover-out);
+}
+/* Ouverte au focus clavier, au toucher, et tant que le pointeur est sur la bulle (WCAG 1.4.13).
+   `data-dismissed` : fermée par Échap, jusqu'à ce que le pointeur ou le focus s'en aille. */
+.tip:focus-within:not([data-dismissed]) .tip__bubble,
+.tip[data-open] .tip__bubble {
+  opacity: 1; visibility: visible; transform: none;
+  transition: opacity var(--motion-popover-in) var(--motion-ease-out), transform var(--motion-popover-in) var(--motion-ease-out);
+}
+@media (hover: hover) {
+  .tip:hover:not([data-dismissed]) .tip__bubble {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity var(--motion-popover-in) var(--motion-ease-out), transform var(--motion-popover-in) var(--motion-ease-out);
+  }
+}
+```
+
+```js
+// Toucher : un appui ouvre, un appui ailleurs ferme.
+document.addEventListener('click', (event) => {
+  const tip = event.target.closest('.tip');
+  document.querySelectorAll('.tip[data-open]').forEach((open) => { if (open !== tip) open.removeAttribute('data-open'); });
+  if (tip) tip.toggleAttribute('data-open');
+});
+// Échap ferme toute bulle ouverte (survol, focus ou toucher) sans déplacer le focus.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Escape') return;
+  document.querySelectorAll('.tip:hover, .tip:focus-within, .tip[data-open]').forEach((tip) => {
+    tip.removeAttribute('data-open');
+    tip.setAttribute('data-dismissed', '');
+  });
+});
+// La bulle redevient disponible dès que le pointeur ou le focus a quitté son déclencheur.
+document.addEventListener('focusout', (event) => {
+  const tip = event.target.closest('.tip');
+  if (tip && !tip.contains(event.relatedTarget)) tip.removeAttribute('data-dismissed');
+});
+document.addEventListener('mouseleave', (event) => {      // ne remonte pas : écoute en capture
+  if (event.target instanceof Element && event.target.matches('.tip')) event.target.removeAttribute('data-dismissed');
+}, true);
+```
+
+Le déclencheur est un vrai bouton, donc focusable et d'au moins 44 px au toucher. Un texte tronqué seul (`text-overflow: ellipsis`) reçoit `tabindex="0"` pour être atteint au clavier. Si le projet a déjà un composant d'infobulle ou une bibliothèque qui en fournit un, utilise-le : un seul composant partagé, pas une infobulle par vue.
+
+## 18. Grille dense
+
+Calendrier, cases à cocher d'un tableau de données, nuancier : la densité se garde à la souris, la cible s'agrandit au doigt (FIT-08).
+
+```css
+.cell-check {                                          /* le label qui enveloppe la case */
+  position: relative;
+  display: inline-grid; place-items: center;
+  inline-size: 24px; block-size: 24px;               /* plancher au pointeur fin */
+}
+@media (pointer: coarse) {
+  /* La zone déborde du dessin, la grille ne bouge pas */
+  .cell-check::before { content: ""; position: absolute; inset: -10px; }
+}
+
+/* Calendrier à 7 colonnes : 44 px dès que la largeur le permet */
+.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar__day { min-block-size: 44px; }
+```
+
+`.cell-check` est le `<label>` autour de la case, pas l'`<input>` : un `input` ne rend pas de pseudo-élément. Deux zones agrandies voisines se touchent sans se recouvrir : avec un débord de 10 px de chaque côté, il faut au moins 20 px entre deux dessins. Sinon, agrandis la ligne plutôt que la case. À 320 px de large, sept colonnes font 41 px au mieux une fois les marges retirées : l'écart est accepté si la grille tient 44 px à 375 px, et il se note une fois, sur la grille.

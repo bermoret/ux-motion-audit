@@ -1,6 +1,6 @@
 # ux-motion-audit
 
-Un skill pour Claude qui audite une interface contre un référentiel chiffré de règles UX et de mouvement, implémente tous les correctifs, puis ré-audite jusqu'à zéro écart.
+Un skill pour Claude qui audite une interface contre un référentiel chiffré de règles UX et de mouvement, implémente les correctifs, les fait relire, puis ré-audite jusqu'à zéro écart.
 
 Il part d'une idée simple : une interface rapide et sobre passe avant une interface animée. Le mouvement aide à comprendre, il ne doit jamais être nécessaire pour comprendre.
 
@@ -9,14 +9,15 @@ Il part d'une idée simple : une interface rapide et sobre passe avant une inter
 1. **Inventorie** tout ce qui doit être vérifié : vues (bureau et mobile), éléments interactifs, mouvements, actions asynchrones et zones qui chargent.
 2. **Vérifie** chaque élément contre chaque règle applicable. Chaque verdict a une preuve (`fichier:ligne`, valeur mesurée ou zone de capture). « Non vérifiable » est un verdict, « probablement conforme » n'en est pas un.
 3. **Contre-vérifie** : le nombre d'éléments vérifiés doit être égal au nombre d'éléments inventoriés, et chaque règle a une ligne dans le rapport.
-4. **Implémente** tous les correctifs, des tokens aux composants partagés puis aux vues.
-5. **Ré-audite** ce qui a été modifié, et recommence tant qu'il reste des écarts.
+4. **Implémente** les correctifs, des tokens aux composants partagés puis aux vues. Les décisions de produit (rétrograder un bouton, fusionner des onglets, déplacer une action) se proposent en une fois et ne s'appliquent qu'acceptées.
+5. **Fait relire** le diff par quelqu'un qui ne l'a pas écrit, avant de livrer.
+6. **Ré-audite** ce qui a été modifié, et recommence tant qu'il reste des écarts.
 
 Il sert aussi de référentiel quand on conçoit ou code une interface neuve.
 
 ## Le référentiel
 
-87 règles identifiées, en 14 familles :
+88 règles identifiées, en 14 familles :
 
 | Famille | Exemples |
 |---|---|
@@ -43,6 +44,9 @@ Le détail est dans [`SKILL.md`](SKILL.md).
 SKILL.md                    méthode d'audit, référentiel, format du rapport
 scripts/inventaire.py       inventaire exhaustif d'un dossier de code
 scripts/mesure-dom.js       mesures dans une page qui tourne
+scripts/mesure-emulee.mjs   mesure-dom.js sur une liste de vues, et émulation : mouvement réduit,
+                            réseau lent, panne, processeur ralenti (Node 22+, Chrome installé)
+scripts/tableau-regles.py   consolide les tableaux des règles d'un audit mené par lots
 assets/motion-tokens.css    le barème en variables CSS
 references/recettes.md      implémentations de référence par famille de règles
 ```
@@ -66,13 +70,18 @@ Demande simplement :
 - « Audite sans rien toucher, je veux juste le rapport. »
 - « Code ce formulaire en appliquant le référentiel UX et mouvement. »
 
-Les deux scripts s'utilisent aussi seuls :
+Les scripts s'utilisent aussi seuls :
 
 ```bash
 python3 scripts/inventaire.py ./src --out inventaire.md
+node scripts/mesure-emulee.mjs vues --base http://localhost:3000 --routes / /tarifs --out /tmp/audit
+node scripts/mesure-emulee.mjs reduit --base http://localhost:3000 --routes / /tarifs
+node scripts/mesure-emulee.mjs --help
 ```
 
-`scripts/mesure-dom.js` se colle dans la console du navigateur. Il renvoie la taille réelle de chaque cible (zones agrandies par pseudo-élément comprises), les zones mortes entre cibles voisines, les transitions et animations calculées, les menus de plus de 7 entrées et ce qui bouge encore sous `prefers-reduced-motion`. Il traverse les shadow roots ouverts (composants web, Lit, Stencil) ; les shadow roots fermés et les iframes ne sont pas lus.
+`mesure-emulee.mjs` pilote un Chrome installé, sans fenêtre et sans dépendance : il mesure chaque vue à 1280 et 375 px, puis ce qui bouge encore sous mouvement réduit, ce que la vue affiche en 3G lente, quand l'API tombe ou ne répond plus, et la fluidité avec un processeur ralenti ×4. Il n'écrit rien dans le projet audité.
+
+`scripts/mesure-dom.js` se colle aussi dans la console du navigateur. Il renvoie la taille réelle de chaque cible (zones agrandies par pseudo-élément comprises), les zones mortes entre cibles voisines, les transitions et animations calculées, les menus de plus de 7 entrées et ce qui bouge encore sous `prefers-reduced-motion`. Il traverse les shadow roots ouverts (composants web, Lit, Stencil) ; les shadow roots fermés et les iframes ne sont pas lus.
 
 ## Le barème en bref
 

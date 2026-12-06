@@ -1,11 +1,11 @@
 ---
 name: ux-motion-audit
-description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente tous les correctifs et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick et Doherty, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
+description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick et Doherty, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
 ---
 
 # Audit UX et mouvement d'interface
 
-Tu audites une interface contre le référentiel ci-dessous, tu implémentes tous les correctifs, puis tu ré-audites. Le travail est fini quand chaque règle a un verdict prouvé et que chaque écart est soit corrigé, soit listé avec la raison précise qui empêche de le corriger.
+Tu audites une interface contre le référentiel ci-dessous, tu implémentes les correctifs, tu les fais relire, puis tu ré-audites. Le travail est fini quand chaque règle a un verdict prouvé et que chaque écart est soit corrigé, soit en attente d'une décision de produit, soit listé avec la raison précise qui empêche de le corriger.
 
 Principe du référentiel : une interface rapide et sobre passe avant une interface animée. Le mouvement aide à comprendre. Il ne doit jamais être nécessaire pour comprendre.
 
@@ -23,11 +23,20 @@ Trois engagements tiennent tout le reste :
 
 | Demande | Ce que tu fais |
 |---|---|
-| Auditer ou relire une interface existante | Étapes 1 à 7 : audit complet, implémentation de tous les correctifs, ré-audit. |
-| « Audite sans rien toucher », « juste le rapport » | Étapes 1 à 4, puis le rapport. Pas d'implémentation. |
-| Concevoir ou coder une interface neuve | Lis d'abord le référentiel et `references/recettes.md`, construis en appliquant chaque règle, puis passe les étapes 2 à 7 sur ce que tu viens de construire avant de livrer. |
+| Auditer ou relire une interface existante | Étapes 0 à 8 : audit complet, correctifs, relecture, ré-audit. |
+| « Audite sans rien toucher », « juste le rapport » | Étapes 0 à 4, puis le rapport. Pas d'implémentation. |
+| Concevoir ou coder une interface neuve | Lis d'abord le référentiel et `references/recettes.md`, construis en appliquant chaque règle, puis passe les étapes 2 à 8 sur ce que tu viens de construire avant de livrer. |
 
-Par défaut, tu implémentes. Un audit qui laisse les écarts en place n'a servi qu'à moitié.
+Par défaut, tu implémentes. Un audit qui laisse les écarts en place n'a servi qu'à moitié. Seule exception : les décisions de produit (étape 5), qui se proposent avant de s'appliquer.
+
+## Étape 0 : préparer le terrain
+
+Quatre vérifications avant de lire la première ligne. Chacune a coûté une passe entière ou un retour arrière quand elle a manqué.
+
+1. **Le dépôt est à jour.** `git fetch`, puis compare avec la branche par défaut du dépôt distant. En retard : mets à jour d'abord, sinon tu audites une interface qui n'existe plus. Travaille sur une branche dédiée. Si la branche par défaut avance pendant l'audit, intègre-la et audite les vues nouvelles avant de livrer.
+2. **Les vues connectées se verront, ou pas.** Regarde où pointe l'environnement local (base, API, authentification). S'il pointe sur des données réelles, ne t'y connecte pas. Cherche dans cet ordre : un jeu de données ou un contournement de dev que le projet prévoit déjà, une base locale jetable, une préversion protégée. Si rien ne marche, dis-le tout de suite et écris « non vu au rendu » en tête du rapport pour ces vues : elles ne seront vérifiées que dans le code.
+3. **Rien de l'audit ne reste dans le projet.** Les scripts de mesure s'exécutent depuis le dossier du skill, jamais copiés dans `public/` ou ailleurs dans le dépôt. Tout ce que tu crées pour mesurer (base, compte, donnée de test) est supprimé à la fin si les règles du projet le permettent, sinon listé dans le rapport sous « Laissé sur place ».
+4. **La source de design du projet prime.** Si le projet déclare une maquette ou une charte comme référence, une valeur qu'elle fixe (durée, position, taille) n'est pas un écart à corriger : note la différence une fois, au niveau du token ou du composant, sous « Décisions », et laisse le code conforme à la maquette.
 
 ## Étape 1 : cadrer
 
@@ -44,6 +53,21 @@ Quand tu as le code et que l'interface peut tourner, utilise les deux : le code 
 Dresse ensuite la liste des vues : chaque route, écran, plan de travail, modale, panneau et menu, en version bureau et en version mobile. Une modale est une vue à part entière. Cherche aussi les tokens de mouvement du projet (`motion.*`, `ux.*`, variables CSS, thème Tailwind) : s'ils existent, ils sont la cible des correctifs.
 
 Si le périmètre demandé est ambigu (« l'app » alors qu'il y a trois apps dans le dépôt), pose la question une fois. Sinon, prends tout.
+
+Au-delà d'une trentaine de vues ou de quinze mille lignes de front, une seule passe ne tient pas : découpe en lots dès maintenant, selon « Gros périmètre » plus bas.
+
+**Interface native** (SwiftUI, UIKit, Compose, React Native) : le référentiel s'applique, les unités changent. `inventaire.py`, `mesure-dom.js` et `mesure-emulee.mjs` ne servent pas : les inventaires se font par recherche dans le code et la mesure au simulateur. `tableau-regles.py` sert toujours.
+
+| Web | Natif |
+|---|---|
+| 44 × 44 px | 44 × 44 pt (iOS), 48 × 48 dp (Android) |
+| texte des champs à 16 px | Dynamic Type, tailles de police du système, rien de figé |
+| `prefers-reduced-motion` | `accessibilityReduceMotion`, `isReduceMotionEnabled`, `ANIMATOR_DURATION_SCALE` |
+| `aria-live`, `role="status"` | annonces VoiceOver et TalkBack |
+| `:focus-visible`, clavier | focus du clavier externe et du contrôle de sélection |
+| `:active` à l'échelle 0.97 | style de bouton à l'appui, même échelle, même durée |
+
+Un widget n'anime rien lui-même et ses cibles suivent la grille du système : note-le une fois, ne le compte pas en écart.
 
 ## Étape 2 : inventorier avant de juger
 
@@ -62,12 +86,33 @@ Deux scripts rendent ces inventaires exhaustifs. Utilise-les dès que leur entr�
 python3 scripts/inventaire.py <dossier-du-projet> --out inventaire.md
 ```
 
-Le script liste chaque déclaration de transition, d'animation, de courbe, de durée, de ressort, de loader, de skeleton, d'action asynchrone et d'élément interactif, avec `fichier:ligne`. Il ouvre sur les **écarts quasi certains** (ressort, `mode="wait"`, `transition: all`, contour de focus supprimé, zoom bloqué, bouton `disabled` pendant un chargement), signale les durées hors barème et les courbes hors référentiel, et surtout les **absences** (aucun `prefers-reduced-motion`, aucun skeleton, aucun `aria-live`). Une absence est un constat à part entière. Le script ne juge pas à ta place : lis le fichier produit en entier, chaque ligne doit finir classée dans I2, I3 ou I4, ou écartée avec une raison.
+Le script liste chaque déclaration de transition, d'animation, de courbe, de durée, de ressort, de loader, de skeleton, d'action asynchrone et d'élément interactif, avec `fichier:ligne`. Il ouvre sur les **écarts quasi certains** (ressort, `mode="wait"`, `transition: all`, contour de focus supprimé, zoom bloqué, bouton `disabled` pendant un chargement), signale les durées hors barème et les courbes hors référentiel, et surtout les **absences** (aucun `prefers-reduced-motion`, aucun skeleton, aucun `aria-live`). Une absence est un constat à part entière. Le script ne juge pas à ta place : lis le fichier produit en entier, chaque ligne doit finir classée dans I2, I3 ou I4, ou écartée avec une raison. Deux « quasi certains » se confirment toujours à la source : un `disabled` peut être légitime (formulaire invalide, action en conflit avec celle en cours, CHG-07), et un contour retiré peut avoir son remplacement dans une autre règle.
 
-**Sur une interface qui tourne** : exécute `scripts/mesure-dom.js` dans la page (console, ou outil d'automatisation de navigateur). Il renvoie en JSON la taille réelle de chaque cible (zone cliquable mesurée, pseudo-éléments compris), les cibles sous 44 px et sous 24 px, les zones mortes entre cibles voisines, toutes les transitions et animations calculées, les menus de plus de 7 entrées, les règles de focus supprimées et l'état de `prefers-reduced-motion`. Relance-le pour chaque vue, à 375 px et à 1280 px de large, et dans chaque état ouvert (menu déplié, modale ouverte).
+**Sur une interface qui tourne** : `scripts/mesure-dom.js` mesure une page, `scripts/mesure-emulee.mjs` le lance sur toutes les vues sans rien injecter à la main.
+
+```bash
+node scripts/mesure-emulee.mjs vues --base http://localhost:3000 --routes / /tarifs /connexion --out <dossier-hors-du-dépôt>
+```
+
+Le lanceur pilote un Chrome installé sur la machine (Node 22 ou plus, aucune dépendance). Pour chaque route, à 1280 puis 375 px, il écrit la mesure complète dans un fichier JSON et affiche une ligne de synthèse. `--cookie nom=valeur` (ou `--cookie-fichier`, pour ne rien laisser dans l'historique du shell) ouvre les vues connectées d'une session de dev locale, jamais d'une session de production. `node scripts/mesure-emulee.mjs --help` liste les autres modes, utilisés à l'étape 3.
+
+Dans un navigateur que tu pilotes toi-même (états ouverts, modale, menu déplié), évalue le fichier tel quel : son expression renvoie l'objet de mesure. Pour le charger dans la page, sers-le depuis le dossier du skill avec `node scripts/mesure-emulee.mjs servir`, puis `eval(await (await fetch('http://127.0.0.1:4178/mesure-dom.js')).text())`. Pose `window.__uxAuditCompact = true` avant, pour une sortie sans la liste de toutes les cibles.
+
+Ce que `mesure-dom.js` renvoie :
+
+| Clé | Contenu |
+|---|---|
+| `page`, `fenetre` | l'adresse et la taille de la fenêtre mesurée |
+| `synthese` | les comptes : cibles, sous 44, sous 24, zones mortes, mouvements hors barème, menus de plus de 7, racines sans reduced motion |
+| `cibles` | `sous24`, `sous44`, `tropProches`, et `toutes` hors mode compact |
+| `mouvements` | chaque transition ou animation distincte : propriété, durée, courbe, verdicts, occurrences, exemples |
+| `reducedMotion` | `actifMaintenant`, `racinesSansRegle`, `mouvementsEncoreActifs` |
+| `focus`, `survol` | contours supprimés, règles `:hover` hors `@media (hover: hover)` |
+| `menus`, `chargement`, `formulaires`, `zoom` | menus trop longs, indicateurs présents, champs sous 16 px ou sans label, zoom bloqué |
 
 À savoir pour lire sa sortie :
 
+- **Champ masqué derrière son label.** Une case ou un bouton radio visuellement masqué (`sr-only`, 1 px) est mesuré par la zone de son label, avec `mesure: "sondée (label)"`. Un lien ou un bouton placé dans ce label garde son clic et ne compte pas dans la zone. Sans label visible, le champ sort en « SOUS 24 px » : c'est alors un vrai écart.
 - **Shadow DOM.** Il traverse les shadow roots ouverts (composants web, Lit, Stencil) et décrit chaque élément avec la chaîne de ses hôtes. Une feuille du document ne s'applique pas dans un shadow root : `reducedMotion.racinesSansRegle` liste les racines où quelque chose bouge sans aucune règle `prefers-reduced-motion`. Les shadow roots fermés et les iframes ne sont pas lus : mesure-les à part, ou dis-le.
 - **`mesure` de chaque cible.** « sondée » = la zone réelle. « recouvert », « inerte » ou « hors écran » = le dessin seul, parce qu'un autre élément passe devant (barre collante, rail fixe), que la cible est désactivée, ou qu'elle n'a pas pu venir à l'écran : confirme ces cibles à la main avant de les compter en écart.
 - **`cibles.tropProches`.** Seulement les zones mortes confirmées : pour deux cibles à moins de 8 px, le script sonde le milieu de l'interstice, et deux zones agrandies qui se touchent comptent dans `synthese.ciblesJointives`, pas en écart.
@@ -98,6 +143,18 @@ Chaque couple (élément, règle applicable) reçoit un verdict :
 - double appui rapide sur chaque bouton d'action ;
 - largeur 320 px, et processeur ralenti ×4 pour la fluidité.
 
+L'outil de navigateur d'un agent n'émule en général ni le mouvement réduit, ni un réseau lent, ni un processeur ralenti. `scripts/mesure-emulee.mjs` le fait, avec les mêmes `--base`, `--routes`, `--cookie` et `--out` :
+
+| Mode | Ce qu'il mesure |
+|---|---|
+| `reduit` | sous mouvement réduit : `mouvementsEncoreActifs` et les animations en cours (CSS, Web Animations, View Transitions). Les deux listes doivent être vides (ACC-01). |
+| `lent` | réseau 3G lente : ce que chaque vue affiche à 100 ms, 400 ms, 2 s et 10 s (squelettes, `aria-busy`, statuts, spinners, « Réessayer »). |
+| `panne --bloquer '*/api/*'` | les requêtes qui correspondent échouent : la vue doit montrer une erreur et « Réessayer », pas un vide ni un faux « aucun résultat » (CHG-18). |
+| `muette --bloquer '*/api/*'` | les mêmes requêtes ne répondent jamais : état à 2, 10, 20 et 30 s. Aucun chargement n'est sans fin (CHG-18). |
+| `fluidite` | processeur ralenti ×4 : images par seconde pendant un défilement, et tâches longues (TRA-11). |
+
+Ce que ces modes ne couvrent pas reste « non vérifiable » avec sa procédure : INP de terrain, lecteur d'écran, vrai téléphone. Une mesure de temps prise sur une machine saturée ne vaut rien : le mode `fluidite` affiche la charge de la machine, et au-delà de deux fois le nombre de cœurs, reporte la mesure et dis-le.
+
 **Tokens du projet.** Si le projet a ses propres tokens de mouvement avec d'autres valeurs que le référentiel, signale chaque différence une seule fois, au niveau du token, puis audite les composants par rapport aux tokens. Une valeur en dur dans un composant alors qu'un token existe est un écart (TRA-10).
 
 **Gravité** de chaque écart :
@@ -114,20 +171,46 @@ Avant d'écrire le rapport, repasse dans cet ordre :
 
 1. **Compte.** Éléments vérifiés = éléments inventoriés, pour I1 à I4. Tout écart de compte se résout avant d'aller plus loin.
 2. **Tableau des règles.** Chaque identifiant du référentiel a une ligne avec un verdict global. Une règle absente du tableau est une règle oubliée.
-3. **Chaque ❌ est relu à la source** pour écarter les faux positifs (zone cliquable agrandie par un pseudo-élément, animation déjà neutralisée par une règle globale, composant jamais monté).
+3. **Chaque ❌ est relu à la source** pour écarter les faux positifs (zone cliquable agrandie par un pseudo-élément, ligne entière cliquable par son label, animation déjà neutralisée par une règle globale, composant jamais monté). Un faux positif écarté se compte à part, avec sa raison.
 4. **Cherche ce qui manque**, pas seulement ce qui est faux : état d'erreur absent, état vide absent, skeleton absent, annonce pour lecteur d'écran absente, version mobile absente.
 5. **Cohérence** : le même composant a le même verdict partout. S'il diffère, l'un des deux verdicts est faux ou le composant est dupliqué, ce qui est aussi un constat.
 
-## Étape 5 : implémenter tous les correctifs
+## Étape 5 : implémenter les correctifs
 
-Corrige tous les écarts, des bloquants aux mineurs. Chaque constat reçoit un statut : **corrigé** (avec `fichier:ligne`) ou **non corrigé** (avec la raison précise). Aucun constat ne reste sans statut.
+Corrige tous les écarts, des bloquants aux mineurs, sauf les décisions de produit. Chaque constat reçoit un statut : **corrigé** (avec `fichier:ligne`), **à décider** (décision de produit en attente) ou **non corrigé** (avec la raison précise). Aucun constat ne reste sans statut.
+
+### Les décisions de produit se proposent, elles ne s'appliquent pas
+
+Certains correctifs changent ce que l'interface dit ou hiérarchise. Une règle ne suffit pas à les trancher : la personne qui porte le produit sait pourquoi « Clôturer la paie » est en bouton plein ou pourquoi deux onglets restent séparés. Appliqués d'office, ces correctifs partent en production puis se défont un par un.
+
+Sont des décisions de produit :
+
+- rétrograder un bouton primaire, ou choisir lequel reste primaire (HIC-02) ;
+- regrouper, fusionner ou masquer des entrées de menu, des onglets ou des filtres (HIC-01) ;
+- retirer, replier ou déplacer un champ de formulaire (HIC-03), imposer une valeur par défaut (HIC-04) ;
+- déplacer une action dans la page (FIT-02, FIT-05) ;
+- remplacer une confirmation par une annulation, ou l'inverse (FRM-04) ;
+- arrêter, limiter ou mettre en pause une animation voulue par le produit (boucle signature, décor animé) ;
+- tout texte qui affirme quelque chose sur le fonctionnement, au-delà d'un état de chargement, de vide ou d'erreur ;
+- tout écart qu'une maquette de référence impose.
+
+Ce que tu fais :
+
+1. Continue les correctifs mécaniques pendant ce temps : ils ne dépendent pas de ces décisions.
+2. Pour chaque décision, prépare l'option que tu recommandes, l'alternative, et ce que chacune change à l'écran.
+3. Pose-les **en une seule fois**, regroupées par thème (hiérarchie des boutons, menus et filtres, suppressions, formulaires), avec l'outil de question de la session. La liste détaillée est dans le message qui précède la question. Jamais une décision à la fois.
+4. Applique seulement ce qui est accepté. Le reste garde le statut « à décider » dans le rapport, avec la recommandation.
+
+Personne pour répondre (tâche planifiée, sous-agent, session sans interaction) : n'applique rien, liste tout sous « Décisions ». Si la personne a dit de trancher sans elle, tranche, applique l'option la moins destructrice et liste chaque choix avec la ligne qui permet de revenir en arrière.
+
+### Ordre des correctifs
 
 Travaille du plus partagé au plus local, pour qu'un correctif profite à toutes ses occurrences :
 
 1. **Tokens.** Installe le barème de `assets/motion-tokens.css` dans le système de tokens du projet (variables CSS, thème Tailwind, objet de thème), ou aligne les tokens existants. Remplace ensuite les valeurs en dur par les tokens.
 2. **Règles globales.** Reduced motion, focus visible, survol réservé aux pointeurs qui survolent.
 3. **Composants partagés.** Bouton (appui, loader intégré, anti double soumission), skeleton, pop-over et menu (origine, entrée, sortie), changement d'icône, notification. Corrige le composant, pas chaque usage.
-4. **Vues.** Placement et taille de l'action principale, hiérarchie des boutons, nombre de choix, action destructrice éloignée.
+4. **Vues.** Taille de l'action principale, cibles, états, et les décisions de produit une fois acceptées.
 5. **Zones asynchrones.** Les quatre états de chaque zone de I4, l'interface optimiste là où le résultat est prévisible.
 
 Ce qui manque se crée : pas de composant skeleton, tu en crées un qui reprend la forme du contenu ; pas d'état d'erreur, tu l'écris avec un texte neutre dans la langue de l'interface et un bouton « Réessayer ».
@@ -139,21 +222,61 @@ Garde-fous :
 - **Applique partout.** Un correctif vaut pour toutes les vues qui ont le même motif, bureau et mobile. Après chaque correctif, cherche les autres occurrences.
 - **Reste dans le périmètre UX et mouvement.** Ne touche ni à la logique métier, ni aux textes au-delà des états que tu crées, ni à l'identité visuelle (couleurs, typographie).
 - **Respecte la pile du projet.** N'ajoute pas de bibliothèque d'animation si le projet n'en a pas : CSS, View Transitions et Web Animations suffisent. S'il utilise Motion, corrige avec Motion. Suis ses conventions, son linter et ses règles de commit ; sans règle explicite, laisse les changements non commités.
-- **Choix de produit.** Quelques correctifs changent le contenu : regrouper un menu de plus de 7 entrées (HIC-01), retirer un champ de formulaire (HIC-03), choisir laquelle de deux actions primaires reste primaire (HIC-02). Implémente l'option la moins destructrice (regrouper sous « Plus », déplacer les champs facultatifs dans une étape ultérieure, rétrograder l'action la moins liée à l'objectif de la vue) et liste ces choix dans le rapport sous « À valider ».
+- **Un correctif ne montre rien de plus et ne promet rien de neuf.** Rendre accessible une information lisible au survol seulement (ACC-05), c'est l'ouvrir au focus et au toucher avec le même niveau de discrétion, pas l'afficher en clair dans la page : une remarque, une note ou un montant rangé derrière un survol peut être personnel. Un texte que tu ajoutes décrit ce que le système fait vraiment, vérifié dans le code : « vous pouvez quitter la page » est faux si quitter laisse une action à moitié faite. Dans le doute, c'est une décision de produit.
+- **Retirer `disabled` retire aussi la protection du navigateur.** Un bouton passé en `aria-disabled` (CHG-03) soumet de nouveau son formulaire et déclenche ses gestionnaires. Neutralise chaque chemin (clic, Entrée, soumission native), et prouve-le par un test : deux appuis rapides, une seule requête.
+- **Une interface nouvelle a ses replis.** View Transitions, `inert`, `:has()`, `@starting-style`, `color-mix()` : vérifie la version minimale des navigateurs que le projet vise, et garde un repli qui laisse l'interface utilisable sans l'effet.
 - **Maquette sans code.** Si l'outil permet d'éditer la maquette, corrige-la sur tous les plans de travail. Sinon, livre la liste des corrections cotées et une spécification de mouvement complète (déclencheur, propriétés, durée, courbe pour chaque élément de I3).
 
-## Étape 6 : ré-auditer
+## Étape 6 : faire relire le diff
+
+Un audit de cette taille touche des dizaines de boutons, de formulaires et de modales, et les correctifs cassent des choses : une suppression devenue possible en un seul appui, un formulaire qui se soumet à la place d'une puce, une saisie remise à une fausse valeur. L'auteur des correctifs ne les voit pas. Avant de livrer, le diff complet est relu par quelqu'un qui ne l'a pas écrit : un sous-agent de revue, ou la commande de revue de la session.
+
+Donne au relecteur le diff et cette liste, pas tes conclusions :
+
+- une action qui se déclenche plus facilement qu'avant (confirmation perdue, garde retirée, gestionnaire posé sur le mauvais élément) ;
+- un formulaire qui se soumet autrement (soumission native réactivée, champ vidé après une erreur, valeur initiale perdue) ;
+- un double envoi encore possible, ou au contraire une action bloquée pour toujours après une erreur ;
+- un focus piégé, perdu ou rendu au mauvais élément à la fermeture ;
+- une donnée affichée qui ne l'était pas, un texte qui promet quelque chose ;
+- une API ou une règle CSS sans repli sur les navigateurs visés ;
+- un état d'erreur ou un délai qui masque une réussite arrivée tard.
+
+Corrige tout ce qu'il trouve avant de livrer, puis reprends à l'étape 7 sur ce que tu as retouché. Le rapport dit combien de défauts la relecture a trouvés et corrigés.
+
+## Étape 7 : ré-auditer
 
 Un correctif non revérifié n'est qu'une intention.
 
-1. Lance le build, le linter et les tests du projet s'ils existent.
-2. Relance `inventaire.py` et `mesure-dom.js`, et compare avec la première passe : durées hors barème, courbes hors référentiel et absences doivent avoir disparu.
+1. Lance le build, le linter et les tests du projet s'ils existent. Lis le code de sortie, pas seulement le résumé.
+2. Relance `inventaire.py`, `mesure-dom.js` et les modes de `mesure-emulee.mjs`, et compare avec la première passe : durées hors barème, courbes hors référentiel et absences doivent avoir disparu.
 3. Refais l'étape 3 sur tout ce que tu as modifié et sur tout ce qui en dépend, puis l'étape 4.
 4. Si de nouveaux écarts apparaissent (un correctif en crée parfois), reprends à l'étape 5.
 
-Arrête quand il ne reste aucun écart ouvert, ou seulement des écarts « non corrigés » dont la raison est écrite.
+Arrête quand il ne reste aucun écart ouvert, ou seulement des écarts « à décider » ou « non corrigés » dont la raison est écrite.
 
-## Étape 7 : le rapport
+Livrer (commit, fusion, mise en production) suit les règles du projet, pas ce skill. Le skill exige une chose : ce qui n'a pas été vu au rendu est dit en tête du rapport et du message final, pas en bas de liste.
+
+## Gros périmètre : découper en lots
+
+Au-delà d'une trentaine de vues, répartis le travail, dans cet ordre :
+
+1. **Le coordinateur fait seul les étapes 0 à 2 et la couche partagée** : inventaires complets, tokens, règles globales, composants partagés (bouton, squelette, modale, notification). Cette couche est validée (build, tests) et enregistrée avant le premier lot, pour que tous partent de la même base.
+2. **Un lot par zone de l'interface** (un dossier de routes, une app, un module). Chaque fichier appartient à un seul lot. Aucun lot ne modifie la couche partagée : s'il lui manque quelque chose, il le demande au coordinateur.
+3. **Le brief de chaque lot** donne : le chemin du skill, à lire en entier ; la zone et ses fichiers ; les composants partagés à utiliser ; la règle des décisions de produit (les lister, ne pas les appliquer) ; les garde-fous de l'étape 5 ; le fichier de rapport de zone à rendre.
+4. **Chaque lot rend un rapport de zone** de même structure que le rapport final, tableau des règles compris, dans `<dossier du rapport>/<zone>.md`.
+5. **Le coordinateur relit le diff de chaque lot** (étape 6) avant de l'intégrer, puis consolide :
+
+```bash
+python3 scripts/tableau-regles.py <dossier du rapport>/*.md
+```
+
+Le script additionne les tableaux des règles de chaque zone et signale toute règle du référentiel absente d'un rapport. Le tableau final vient de ces comptes, jamais d'une estimation.
+
+6. **La mesure finale** (étape 7) se fait une fois tous les lots intégrés, par le coordinateur.
+
+## Étape 8 : le rapport
+
+Le rapport s'écrit dans `docs/audit-ux-motion/AAAA-MM-JJ.md`, sauf si le projet range ses audits ailleurs ; les rapports de zone d'un audit par lots vont dans `docs/audit-ux-motion/AAAA-MM-JJ/`. Ce qui reste ouvert est reporté dans le backlog que le projet déclare.
 
 Utilise cette structure. Le verdict d'abord, le détail ensuite.
 
@@ -163,23 +286,29 @@ Utilise cette structure. Le verdict d'abord, le détail ensuite.
 Périmètre : <vues, bureau/mobile> · Forme : <code / rendu / maquette> · Date : <date>
 
 ## Verdict
+Non vu au rendu : <vues vérifiées dans le code seulement, et pourquoi> (ou « rien »)
 Avant : <n> bloquants, <n> majeurs, <n> mineurs, <n> non vérifiables.
-Après correctifs : <n> corrigés, <n> non corrigés, <n> à valider.
+Après correctifs : <n> corrigés, <n> à décider, <n> non corrigés, <n> faux positifs écartés.
 Couverture : <n>/<n> vues, <n>/<n> éléments interactifs, <n>/<n> mouvements, <n>/<n> zones asynchrones.
+Relecture du diff : <n> défauts trouvés, <n> corrigés.
 
 ## Constats
 ### B-01 · <titre court> · <ID de règle> · bloquant
 - Où : <vue, composant, fichier:ligne>
 - Constaté : <valeur mesurée> · Attendu : <valeur du référentiel>
 - Preuve : <extrait ou mesure>
-- Correctif : <ce qui a été fait, fichier:ligne> · Statut : corrigé / non corrigé (<raison>)
+- Correctif : <ce qui a été fait, fichier:ligne> · Statut : corrigé / à décider / non corrigé (<raison>)
 (puis M-01…, m-01…, par gravité décroissante)
 
-## À valider
-<choix de produit pris pendant l'implémentation, avec l'alternative>
+## Décisions
+| Décision | Règle | Recommandé | Alternative | Statut |
+(acceptée et appliquée / refusée / à décider / imposée par la maquette)
 
 ## Non vérifiable
 <élément, règle, raison, manière de vérifier>
+
+## Laissé sur place
+<base, compte ou donnée de test créés pour l'audit et pas supprimés, avec la commande pour le faire> (ou « rien »)
 
 ## Tableau des règles
 | Règle | Occurrences vérifiées | Écarts avant | Écarts après | Verdict |
@@ -189,7 +318,7 @@ Couverture : <n>/<n> vues, <n>/<n> éléments interactifs, <n>/<n> mouvements, <
 <I1 à I4, numérotés>
 ```
 
-En mode audit seul, retire « Après correctifs » et remplace « Correctif » par le correctif proposé, avec le code.
+En mode audit seul, retire « Après correctifs » et « Relecture du diff », et remplace « Correctif » par le correctif proposé, avec le code.
 
 ---
 
@@ -210,10 +339,13 @@ Une cible grande et proche se touche plus vite qu'une petite et lointaine.
 | FIT-05 | Une action destructrice ne se place jamais à côté de l'action principale. | M |
 | FIT-06 | Deux cibles voisines sont séparées d'au moins 8 px, ou se touchent sans zone morte entre elles. | m |
 | FIT-07 | Sur mobile, l'action principale est atteignable au pouce (moitié basse de l'écran) et hors des zones système (`env(safe-area-inset-*)`). | m |
+| FIT-08 | Grille dense (cases d'un calendrier, cases à cocher d'un tableau de données, nuancier) : 24 px au moins au pointeur fin, 44 px au toucher (`@media (pointer: coarse)`). Si 44 px ne tient pas à 320 px de large (7 colonnes), l'écart est accepté quand la grille tient à 375 px ; il se note une fois, sur la grille. | m |
+
+FIT-02 et FIT-05 déplacent des actions : ce sont des décisions de produit (étape 5).
 
 ### B. Choix (loi de Hick)
 
-Chaque choix en plus fait hésiter.
+Chaque choix en plus fait hésiter. Les quatre règles de cette famille se constatent toujours, et leur correctif est une décision de produit (étape 5) : il se propose, il ne s'applique pas d'office.
 
 | ID | Règle | Gr. |
 |---|---|---|
@@ -356,7 +488,7 @@ Classe chaque mouvement de I3 dans un palier avant de le juger : plus une action
 | ACC-02 | Un loader figé se lit encore comme un chargement : il porte un libellé texte (« Chargement… »). | M |
 | ACC-03 | Le focus clavier est toujours visible (`:focus-visible`), jamais d'`outline: none` sans remplacement, et l'élément focusé n'est pas caché sous un bandeau collant (WCAG 2.4.7, 2.4.11). | B |
 | ACC-04 | Tout ce qui se fait au pointeur se fait au clavier, et l'ordre de tabulation suit l'ordre visuel. | B |
-| ACC-05 | Rien n'est accessible seulement au survol : les effets de survol sont sous `@media (hover: hover)` et ont un équivalent au focus et au toucher. | M |
+| ACC-05 | Rien n'est accessible seulement au survol : les effets de survol sont sous `@media (hover: hover)` et ont un équivalent au focus et au toucher. Un `title=` qui porte une information ne suffit pas ; l'équivalent garde la même discrétion que le survol (infobulle au focus et au toucher), il n'affiche pas l'information en clair. | M |
 | ACC-06 | Rien ne clignote plus de 3 fois par seconde (WCAG 2.3.1), et tout mouvement automatique de plus de 5 s peut se mettre en pause (2.2.2). | B |
 | ACC-07 | Les messages d'état (chargement, succès, erreur) sont annoncés sans déplacer le focus : `role="status"` ou `aria-live` (WCAG 4.1.3). | M |
 | ACC-08 | Le zoom n'est pas bloqué : ni `user-scalable=no`, ni `maximum-scale=1`. | B |
@@ -368,14 +500,16 @@ Classe chaque mouvement de I3 dans un palier avant de le juger : plus une action
 | FRM-01 | Chaque champ a un label visible. Un placeholder n'est pas un label. | M |
 | FRM-02 | La validation se fait à la sortie du champ ou à la soumission, pas à chaque frappe. L'erreur s'affiche à côté du champ et dit comment corriger. La saisie est conservée. | M |
 | FRM-03 | Chaque champ a le bon `type`, `autocomplete` et `inputmode`. Sur mobile, le texte des champs fait au moins 16 px (en dessous, iOS zoome à la prise de focus). | m |
-| FRM-04 | Une action destructrice se rattrape : annulation possible pendant quelques secondes plutôt qu'une confirmation à chaque fois. La confirmation est réservée à l'irréversible. | M |
+| FRM-04 | Une action destructrice se rattrape : annulation possible pendant quelques secondes plutôt qu'une confirmation à chaque fois. La confirmation est réservée à l'irréversible. Passer de l'une à l'autre est une décision de produit (étape 5), et demande souvent du code serveur. | M |
 | FRM-05 | Une notification éphémère ne porte jamais seule une information critique, reste lisible au moins 5 s et se met en pause au survol et au focus. | m |
 
 ---
 
 ## Fichiers du skill
 
-- `scripts/inventaire.py` : inventaire exhaustif d'un dossier de code (étapes 2 et 6).
-- `scripts/mesure-dom.js` : mesures dans une page qui tourne (étapes 2, 3 et 6).
+- `scripts/inventaire.py` : inventaire exhaustif d'un dossier de code (étapes 2 et 7).
+- `scripts/mesure-dom.js` : mesures dans une page qui tourne (étapes 2, 3 et 7).
+- `scripts/mesure-emulee.mjs` : lance `mesure-dom.js` sur une liste de vues, et émule mouvement réduit, réseau lent, panne et processeur ralenti (étapes 2, 3 et 7).
+- `scripts/tableau-regles.py` : consolide les tableaux des règles des rapports de zone (audit par lots).
 - `assets/motion-tokens.css` : le barème complet en variables CSS, à installer dans les tokens du projet (étape 5).
 - `references/recettes.md` : implémentations de référence par famille de règles. À lire avant d'implémenter ou de construire.

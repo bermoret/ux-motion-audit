@@ -5,6 +5,16 @@
  * d'automatisation de navigateur. L'expression renvoie un objet JSON-sérialisable.
  * À relancer pour chaque vue, à 375 px et 1280 px de large, dans chaque état ouvert
  * (menu déplié, modale ouverte), puis avec prefers-reduced-motion émulé.
+ * `mesure-emulee.mjs` fait ces passes sur une liste de routes sans rien injecter à la main ;
+ * ne copie pas ce fichier dans le projet audité.
+ *
+ * Sortie : { page, fenetre, synthese, cibles: { sous24, sous44, tropProches, toutes },
+ *   mouvements, reducedMotion, focus, survol, menus, chargement, formulaires, zoom }.
+ * Poser `window.__uxAuditCompact = true` avant de lancer retire `cibles.toutes`
+ * (la liste complète), pour une sortie qui tient dans la réponse d'un outil.
+ *
+ * Champ masqué : une case ou un radio visuellement masqué (sr-only, 1 px, opacité 0)
+ * est mesuré par la zone de son label visible, avec `mesure: "sondée (label)"`.
  *
  * Shadow DOM : le script traverse les shadow roots ouverts (composants web, Lit,
  * Stencil…). Chaque élément est décrit avec la chaîne de ses hôtes
@@ -107,7 +117,8 @@
 
   const labelOf = (el) => (
     el.getAttribute('aria-label') || el.getAttribute('title') || el.getAttribute('alt') ||
-    (el.innerText || el.value || el.getAttribute('placeholder') || '').trim()
+    // Case ou radio : son texte est celui de son label, pas sa valeur (« on »).
+    (el.innerText || (el.labels && el.labels[0] && el.labels[0].innerText) || el.value || el.getAttribute('placeholder') || '').trim()
   ).replace(/\s+/g, ' ').slice(0, 60);
 
   const isVisible = (el) => {
@@ -151,15 +162,30 @@
     if (!hit) return false;
     if (holds(el, hit)) return true;
     const label = hit.closest && hit.closest('label');
-    return !!label && label.control === el;
+    if (!label || label.control !== el) return false;
+    // Dans le label, un autre élément interactif (lien « CGU », bouton d'aide) garde son clic.
+    const other = hit.closest('a[href], button, input, select, textarea, summary, [role="button"], [role="link"], [tabindex]');
+    return !other || other === el;
   };
+  /** Label visible d'un champ : c'est lui qu'on touche quand le champ est masqué. */
+  const visibleLabelOf = (el) => (el.labels ? [...el.labels].find(isVisible) : null) || null;
   const hitArea = (el) => inView(el, () => {
-    const rect = el.getBoundingClientRect();
+    let rect = el.getBoundingClientRect();
+    let mesure = 'sondée';
+    const style = getComputedStyle(el);
+    const inert = style.pointerEvents === 'none';
+    // Le dessin retenu quand la sonde échoue est toujours celui du champ, jamais celui du label.
     const drawn = { largeur: round(rect.width), hauteur: round(rect.height) };
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    // Une cible inerte (pointer-events: none) ne répond à aucun point : on garde son dessin.
-    if (getComputedStyle(el).pointerEvents === 'none') return { mesure: 'inerte', ...drawn };
+    // Champ visuellement masqué (sr-only, 1 px, opacité 0, inerte) : la zone réelle est celle
+    // de son label, on sonde depuis lui. Un champ visible mais recouvert reste « recouvert ».
+    const label = visibleLabelOf(el);
+    if (label && (rect.width < 4 || rect.height < 4 || style.opacity === '0' || inert)) {
+      rect = label.getBoundingClientRect();
+      mesure = 'sondée (label)';
+    }
+    const [cx, cy] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
+    // Une cible inerte (pointer-events: none) sans label ne répond à aucun point : on garde son dessin.
+    if (inert && mesure === 'sondée') return { mesure: 'inerte', ...drawn };
     if (!inViewport(cx, cy)) return { mesure: 'hors écran', ...drawn };
     if (!owns(el, cx, cy)) return { mesure: 'recouvert', ...drawn };
     const reach = (dx, dy) => {
@@ -168,7 +194,7 @@
       return distance;
     };
     return {
-      mesure: 'sondée',
+      mesure,
       largeur: reach(-1, 0) + reach(1, 0) + 1,
       hauteur: reach(0, -1) + reach(0, 1) + 1,
     };
@@ -406,7 +432,8 @@
       ciblesTropProches: gaps.length,
       ciblesJointives: joined,
       ciblesTransparentes: targets.filter((t) => t.transparent).length,
-      ciblesNonSondees: targets.filter((t) => t.mesure !== 'sondée').length,
+      ciblesNonSondees: targets.filter((t) => !t.mesure.startsWith('sondée')).length,
+      ciblesSondeesParLabel: targets.filter((t) => t.mesure === 'sondée (label)').length,
       mouvementsDistincts: movements.length,
       mouvementsHorsBareme: movements.filter((m) => m.verdictDuree.includes('hors') || m.verdictDuree.includes('HORS')).length,
       courbesHorsReferentiel: movements.filter((m) => m.verdictCourbe.toLowerCase().includes('hors')).length,
@@ -417,7 +444,10 @@
     },
     // `mesure` : « sondée » = zone réelle ; « recouvert », « inerte » ou « hors écran » = le dessin
     // seul, à confirmer à la main. `tropProches` : seulement les zones mortes confirmées par sondage.
-    cibles: { sous24: tiny, sous44: small, tropProches: gaps, toutes: targets },
+    // `window.__uxAuditCompact = true` retire `toutes`, la liste complète.
+    cibles: window.__uxAuditCompact === true
+      ? { sous24: tiny, sous44: small, tropProches: gaps }
+      : { sous24: tiny, sous44: small, tropProches: gaps, toutes: targets },
     mouvements: movements,
     reducedMotion: {
       actifMaintenant: reducedNow,
