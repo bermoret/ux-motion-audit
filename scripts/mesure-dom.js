@@ -226,8 +226,12 @@
     const transparent = typeof el.checkVisibility === 'function'
       ? !el.checkVisibility({ opacityProperty: true, checkOpacity: true })
       : false;
+    // Lien ou bouton visuellement masqué jusqu'au focus (lien d'évitement, `sr-only`) : 1 px, donc
+    // hors d'atteinte du pointeur. Ce n'est pas une cible à toucher, il se juge au clavier (ACC-03).
+    const keyboardOnly = !el.matches('input, select, textarea') && rect.width <= 2 && rect.height <= 2;
     let verdict = 'ok';
     if (inline) verdict = 'lien dans une phrase (exception)';
+    else if (keyboardOnly) verdict = 'masquée (clavier seulement)';
     else if (smallest < TARGET_FLOOR) verdict = 'SOUS 24 px';
     else if (smallest < TARGET_MIN) verdict = 'sous 44 px';
     return {
@@ -667,6 +671,7 @@
       ciblesTransparentes: targets.filter((t) => t.transparent).length,
       ciblesNonSondees: targets.filter((t) => !t.mesure.startsWith('sondée')).length,
       ciblesSondeesParLabel: targets.filter((t) => t.mesure === 'sondée (label)').length,
+      ciblesAuClavierSeulement: targets.filter((t) => t.verdict.startsWith('masquée')).length,
       mouvementsDistincts: movements.length,
       mouvementsHorsBareme: movements.filter((m) => m.verdictDuree.includes('hors') || m.verdictDuree.includes('HORS')).length,
       courbesHorsReferentiel: movements.filter((m) => m.verdictCourbe.toLowerCase().includes('hors')).length,
