@@ -557,6 +557,97 @@
     return constraints.length ? { element: describe(el), nom: el.name || el.id || labelOf(el), contraintes: constraints } : null;
   }).filter(Boolean);
 
+  // ---------- Structure, navigation et repli (ACC-09, ACC-11, NAV-01, NAV-04, POP-05) ----------
+  const wholePage = scope === document.body;
+  const root = document.documentElement;
+  // Repli : ce qui dépasse le bord droit de la fenêtre sans être dans un conteneur qui défile.
+  const pageOverflow = Math.max(0, Math.round(Math.max(root.scrollWidth, document.body.scrollWidth) - innerWidth));
+  const scrollsInside = (el) => {
+    for (let node = parentOf(el); node && node.nodeType === 1; node = parentOf(node)) {
+      const overflowX = getComputedStyle(node).overflowX;
+      if (/(auto|scroll|hidden|clip)/.test(overflowX) && node !== document.body && node !== root) return true;
+    }
+    return false;
+  };
+  const overflowing = [];
+  if (pageOverflow > 1) {
+    for (const el of all) {
+      if (overflowing.length >= 20) break;
+      if (!isVisible(el) || getComputedStyle(el).position === 'fixed') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.right > innerWidth + 1 && rect.width > 0 && !scrollsInside(el) &&
+        ![...el.children].some((child) => child.getBoundingClientRect().right > innerWidth + 1)) {
+        overflowing.push({ element: describe(el), depasseDe: `${Math.round(rect.right - innerWidth)} px`, largeur: `${Math.round(rect.width)} px` });
+      }
+    }
+  }
+  // Conteneurs qui défilent à l'horizontale chez eux : permis pour un tableau, une carte, un schéma.
+  // Un conteneur qui tient la vue (il défile aussi à la verticale et occupe l'essentiel de la
+  // fenêtre) compte comme la page : beaucoup d'applications défilent dans leur `<main>`.
+  // Seuil de 8 px : une image en cours de zoom déborde d'un ou deux pixels sans rien faire défiler.
+  const holdsTheView = (el) => el.clientWidth >= innerWidth * 0.6 && el.clientHeight >= innerHeight * 0.6 &&
+    (el.matches('main, [role="main"]') || el.scrollHeight > el.clientHeight + 8);
+  const horizontalScrollers = all.filter((el) => isVisible(el) && el.scrollWidth > el.clientWidth + 8 &&
+    /(auto|scroll)/.test(getComputedStyle(el).overflowX)).slice(0, 20)
+    .map((el) => ({
+      element: describe(el),
+      depasseDe: `${el.scrollWidth - el.clientWidth} px`,
+      contient: holdsTheView(el) ? 'la vue entière : compte comme la page'
+        : el.querySelector('table, [role="table"], [role="grid"]') ? 'tableau'
+          : el.querySelector('svg, canvas, pre') ? 'graphique ou code' : 'autre : à justifier',
+    }));
+  const viewOverflow = Math.max(pageOverflow > 1 ? pageOverflow : 0,
+    ...horizontalScrollers.filter((entry) => entry.contient.startsWith('la vue')).map((entry) => parseInt(entry.depasseDe, 10)));
+
+  // Structure : titres, repères, lien d'évitement.
+  const headings = all.filter((el) => el.matches('h1, h2, h3, h4, h5, h6, [role="heading"]')).filter(isVisible);
+  const levelOf = (el) => Number(el.getAttribute('aria-level')) || Number(el.tagName.slice(1)) || 2;
+  const headingJumps = [];
+  headings.forEach((el, index) => {
+    const previous = index ? levelOf(headings[index - 1]) : 0;
+    if (levelOf(el) > previous + 1 && headingJumps.length < 20) {
+      headingJumps.push({ element: describe(el), texte: labelOf(el), saut: `h${previous || '∅'} → h${levelOf(el)}` });
+    }
+  });
+  const navs = all.filter((el) => el.matches('nav, [role="navigation"]')).filter(isVisible);
+  const unnamedNavs = navs.length > 1
+    ? navs.filter((el) => !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby')).map(describe) : [];
+  const focusables = all.filter((el) => el.matches('a[href], button:not([disabled]), input:not([type="hidden"]):not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'));
+  const firstFocusable = focusables[0] || null;
+  const skipLink = !!firstFocusable && firstFocusable.matches('a[href^="#"]') && (firstFocusable.getAttribute('href') || '').length > 1;
+  const mains = all.filter((el) => el.matches('main, [role="main"]'));
+  const firstMain = mains[0] || null;
+  const focusablesBeforeMain = firstMain ? focusables.filter((el) => !holds(firstMain, el) &&
+    (firstMain.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING)).length : 0;
+
+  // Navigation : ce qui se clique sans être un lien ni un bouton, et la page courante.
+  const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [role], [tabindex], [contenteditable="true"]';
+  const fakeTargets = [];
+  for (const el of all) {
+    if (fakeTargets.length >= 40) break;
+    if (!isVisible(el) || getComputedStyle(el).cursor !== 'pointer') continue;
+    if (el.matches(INTERACTIVE) || ancestorMatching(el, INTERACTIVE)) continue;
+    const parent = parentOf(el);
+    // Le curseur s'hérite : on ne garde que l'élément qui le pose.
+    if (parent && parent.nodeType === 1 && getComputedStyle(parent).cursor === 'pointer') continue;
+    fakeTargets.push({ element: describe(el), texte: labelOf(el) });
+  }
+  const deadAnchors = all.filter((el) => el.matches('a:not([href]), a[href="#"], a[href^="javascript:"]')).filter(isVisible)
+    .slice(0, 20).map((el) => ({ element: describe(el), texte: labelOf(el) }));
+  const linksInNav = navs.flatMap((nav) => all.filter((el) => el.matches('a[href]') && holds(nav, el)));
+  const currentMarks = all.filter((el) => el.matches('[aria-current]:not([aria-current="false"])')).length;
+
+  // Couches qui défilent sans retenir leur défilement (POP-05).
+  const looseLayers = all.filter((el) => el.matches('dialog, [role="dialog"], [role="menu"], [role="listbox"], [aria-modal="true"]') && isVisible(el))
+    .flatMap((layer) => [layer, ...all.filter((el) => holds(layer, el) && el !== layer)])
+    .filter((el) => el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY) &&
+      getComputedStyle(el).overscrollBehaviorY === 'auto')
+    .slice(0, 20).map(describe);
+
+  // Glisser (ACC-10) : ce qui se saisit, à confronter à son alternative sans glisser.
+  const draggables = all.filter((el) => el.matches('[draggable="true"], [aria-grabbed], [data-rbd-draggable-id], [data-dnd-kit-sortable], [aria-roledescription="sortable"], input[type="range"], [role="slider"], [role="separator"][tabindex]'))
+    .filter(isVisible).slice(0, 40).map((el) => ({ element: describe(el), texte: labelOf(el) }));
+
   const reducedNow = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const movements = [...signatures.values()].sort((a, b) => b.occurrences - a.occurrences);
   const small = targets.filter((t) => t.verdict === 'sous 44 px');
@@ -588,6 +679,13 @@
       anneauxEtOmbresInternes: ringsAndInsets,
       transitionsBoxShadow: movements.filter((m) => m.alertes.some((flag) => flag.includes('PRO-02'))).length,
       champsContraints: constrainedFields.length,
+      debordementHorizontal: viewOverflow,
+      sautsDeTitre: headingJumps.length,
+      h1: headings.filter((el) => levelOf(el) === 1).length,
+      fauxLiens: fakeTargets.length,
+      liensSansAdresse: deadAnchors.length,
+      couchesSansRetenue: looseLayers.length,
+      glissables: draggables.length,
       reglesReducedMotion: reducedMotionRules,
       racinesSansReducedMotion: rootsWithoutReducedMotion.length,
       feuillesIllisibles: unreadableSheets,
@@ -641,6 +739,31 @@
       boutonsAriaDisabled: count('button[aria-disabled="true"], [role="button"][aria-disabled="true"]'),
     },
     formulaires: { champsSous16px: smallFields, champsSansLabel: unlabeledFields, champsContraints: constrainedFields },
+    // Repli (ACC-09) : à lire à 320 px. `page` > 0 = la page, ou le conteneur qui tient la vue, défile
+    // à l'horizontale ; `elements` = ce qui dépasse de la fenêtre, au plus profond. `conteneurs`
+    // défilent chez eux : permis pour un tableau, un graphique ou du code, à justifier sinon.
+    debordement: { page: viewOverflow, elements: overflowing, conteneurs: horizontalScrollers },
+    // Structure (ACC-11) et page courante (NAV-04). Sur un périmètre réduit (`__uxAuditScope`),
+    // `main`, `titre` et `lienEvitement` ne valent que pour le périmètre.
+    structure: {
+      perimetreEntier: wholePage,
+      titre: document.title,
+      main: mains.length,
+      h1: headings.filter((el) => levelOf(el) === 1).map((el) => labelOf(el)),
+      sautsDeTitre: headingJumps,
+      navigations: navs.length,
+      navigationsSansNom: unnamedNavs,
+      lienEvitement: skipLink,
+      focusablesAvantLeContenu: focusablesBeforeMain,
+      liensDeNavigation: linksInNav.length,
+      ariaCurrent: currentMarks,
+    },
+    // Navigation (NAV-01) : `fauxLiens` ont un curseur de main sans être lien, bouton ni rôle : à
+    // confirmer à la source (un clic qui navigue = écart ; une zone d'un composant = sans objet).
+    navigation: { fauxLiens: fakeTargets, liensSansAdresse: deadAnchors },
+    // Couches ouvertes qui défilent avec `overscroll-behavior: auto` (POP-05), et ce qui se glisse (ACC-10).
+    couches: { sansRetenue: looseLayers },
+    gestes: { glissables: draggables },
     zoom: {
       viewport: viewportContent,
       bloque: /user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0)?(?![\d.])/.test(viewportContent),

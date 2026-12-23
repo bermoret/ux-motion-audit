@@ -53,6 +53,8 @@
   --ux-progress-after: 10s;         /* progression chiffrée */
   --ux-toast-min: 5s;
   --ux-field-font-min: 16px;        /* champs sur mobile */
+  --ux-tooltip-delay: 400ms;        /* infobulle au survol : 300 à 500 ms ; sans délai au focus (POP-06) */
+  --ux-reflow-min: 320px;           /* largeur à laquelle tout tient sans défilement horizontal (ACC-09) */
 
   /*
    * Profondeur : une seule échelle de plans. Les ombres ne sont pas ici : elles relèvent de

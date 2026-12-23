@@ -37,7 +37,8 @@ Modes
 Options
   --base <url>            origine de l'interface, par exemple http://localhost:3000
   --routes <r> [<r>…]     routes à mesurer ; ou --routes-fichier <fichier>, une route par ligne
-  --largeurs 1280,375     largeurs de fenêtre (défaut : 1280,375 ; sous 500 px, émulation tactile)
+  --largeurs 1280,375     largeurs de fenêtre (défaut : 1280,375 ; sous 500 px, émulation tactile ;
+                          ajoute 320 pour juger le repli, ACC-09)
   --cookie nom=valeur     cookie posé sur --base avant la navigation (répétable). Pour une session
                           de dev locale seulement : jamais un cookie de production.
   --cookie-fichier <f>    les mêmes, un nom=valeur par ligne : rien dans l'historique du shell
@@ -144,14 +145,19 @@ function findChrome() {
   } else {
     candidates.push('/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium');
   }
-  // Un Chromium téléchargé par Playwright fait aussi l'affaire.
-  const cache = process.platform === 'darwin' ? `${home}/Library/Caches/ms-playwright` : `${home}/.cache/ms-playwright`;
-  if (existsSync(cache)) {
+  // Un Chromium téléchargé par Playwright fait aussi l'affaire : son dossier par défaut, ou celui
+  // que nomme PLAYWRIGHT_BROWSERS_PATH (images Docker, intégration continue, sessions cloud).
+  const caches = [process.env.PLAYWRIGHT_BROWSERS_PATH,
+    process.platform === 'darwin' ? `${home}/Library/Caches/ms-playwright` : `${home}/.cache/ms-playwright`,
+    process.platform === 'win32' && process.env.LOCALAPPDATA ? `${process.env.LOCALAPPDATA}\\ms-playwright` : null,
+    '/ms-playwright'];
+  for (const cache of caches) {
+    if (!cache || !existsSync(cache)) continue;
     for (const dir of readdirSync(cache).filter((name) => /^chromium-\d+$/.test(name)).sort().reverse()) {
       for (const sub of ['chrome-mac/Chromium.app/Contents/MacOS/Chromium', 'chrome-mac-arm64/Chromium.app/Contents/MacOS/Chromium',
         'chrome-mac/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
         'chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing',
-        'chrome-linux/chrome', 'chrome-linux64/chrome']) {
+        'chrome-linux/chrome', 'chrome-linux64/chrome', 'chrome-win/chrome.exe', 'chrome-win64/chrome.exe']) {
         candidates.push(join(cache, dir, sub));
       }
     }
@@ -400,7 +406,7 @@ async function main() {
               save(row.fichier, measure);
               row.synthese = measure.synthese;
               const s = measure.synthese;
-              console.log(`${width} ${route}  cibles:${s.cibles} sous44:${s.ciblesSous44} sous24:${s.ciblesSous24} zonesMortes:${s.ciblesTropProches} nonSondées:${s.ciblesNonSondees} horsBarème:${s.mouvementsHorsBareme} courbes:${s.courbesHorsReferentiel} menus>7:${s.menusDePlusDe7} sansReducedMotion:${s.racinesSansReducedMotion} champs<16px:${measure.formulaires.champsSous16px.length} sansLabel:${measure.formulaires.champsSansLabel.length} pointeur:${row.pointeur}`);
+              console.log(`${width} ${route}  cibles:${s.cibles} sous44:${s.ciblesSous44} sous24:${s.ciblesSous24} zonesMortes:${s.ciblesTropProches} nonSondées:${s.ciblesNonSondees} horsBarème:${s.mouvementsHorsBareme} courbes:${s.courbesHorsReferentiel} menus>7:${s.menusDePlusDe7} sansReducedMotion:${s.racinesSansReducedMotion} champs<16px:${measure.formulaires.champsSous16px.length} sansLabel:${measure.formulaires.champsSansLabel.length} débord:${s.debordementHorizontal} fauxLiens:${s.fauxLiens} sautsTitre:${s.sautsDeTitre} pointeur:${row.pointeur}`);
             } else {
               const still = Array.isArray(measure.reducedMotion.mouvementsEncoreActifs) ? measure.reducedMotion.mouvementsEncoreActifs : null;
               row.emule = measure.reducedMotion.actifMaintenant;
