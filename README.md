@@ -17,7 +17,7 @@ Il sert aussi de référentiel quand on conçoit ou code une interface neuve.
 
 ## Le référentiel
 
-101 règles identifiées, en 16 familles :
+105 règles identifiées, en 17 familles :
 
 | Famille | Exemples |
 |---|---|
@@ -37,6 +37,7 @@ Il sert aussi de référentiel quand on conçoit ou code une interface neuve.
 | N. Formulaires, erreurs, notifications | labels visibles, validation à la sortie du champ, saisie tolérante (Postel), annulation plutôt que confirmation |
 | O. Profondeur | échelle d'ombres et de `z-index`, pas de `box-shadow` animé, perspective pour la 3D |
 | P. Conventions (Jakob) | repères là où on les attend, icônes au sens habituel avec un nom accessible, même composant = même comportement |
+| Q. Détail et densité | panneau latéral plutôt que nouvelle page, en-tête toujours visible, contexte gardé, informations liées proches |
 
 Le détail est dans [`SKILL.md`](SKILL.md).
 

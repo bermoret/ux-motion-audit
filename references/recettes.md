@@ -26,6 +26,7 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 20. Saisie tolérante et numéro par blocs (FRM-06, HIC-05)
 21. Profondeur : élévation, soulèvement, retournement (PRO-01 à PRO-03, MVT-03)
 22. Contenu qui suit, mouvement secondaire, états déclarés (MVT-04, FOC-04, MVT-05)
+23. Panneau de détail (DET-01 à DET-03, POP-04, JAK-03)
 
 ---
 
@@ -1036,3 +1037,115 @@ flight.finished.then(() => pulse(cartBadge));          // la pulsation de la rec
 | une animation d'ouverture et une autre, différente, de fermeture | un seul attribut d'état ; la sortie reprend le chemin de l'entrée, 20 % plus courte (TRA-03) |
 
 Une boucle `requestAnimationFrame` reste la bonne réponse pour suivre un geste : glissement, défilement, effet élastique.
+
+## 23. Panneau de détail
+
+Le détail s'ouvre à côté de la liste, sans la quitter. L'URL est la source de vérité : elle porte l'élément ouvert, le reste en découle.
+
+```html
+<ul id="list">
+  <li><a href="?detail=a1" data-detail="a1">Commande A1</a></li>
+  <li><a href="?detail=a2" data-detail="a2">Commande A2</a></li>
+</ul>
+
+<dialog id="panel" class="panel" aria-labelledby="panel-title">
+  <header class="panel__header">
+    <h2 id="panel-title" tabindex="-1"></h2>
+    <button type="button" data-step="-1" aria-label="Précédent">‹</button>
+    <button type="button" data-step="1" aria-label="Suivant">›</button>
+    <button type="button" data-close aria-label="Fermer">×</button>
+  </header>
+  <div class="panel__body"></div>
+</dialog>
+```
+
+```css
+.panel {
+  position: fixed; inset: 0 0 0 auto;
+  inline-size: min(480px, 100vw); block-size: 100dvh; max-block-size: none; max-inline-size: none;
+  margin: 0; padding: 0; border: 0;
+  z-index: var(--z-modal);
+  transform: translateX(100%);
+  transition:
+    transform var(--motion-popover-out) var(--motion-ease-in),
+    display var(--motion-popover-out) allow-discrete;
+}
+.panel[open] {
+  display: grid; grid-template-rows: auto 1fr;      /* l'en-tête reste, le contenu défile */
+  transform: none;
+  transition-duration: var(--motion-popover-in);
+  transition-timing-function: var(--motion-ease-out);
+}
+@starting-style { .panel[open] { transform: translateX(100%); } }
+.panel__header { display: flex; align-items: center; gap: 8px; padding: 12px 16px; }
+.panel__header h2 { flex: 1; margin: 0; }
+.panel__header button { min-inline-size: var(--ux-target-min); min-block-size: var(--ux-target-min); }
+.panel__body { overflow-y: auto; overscroll-behavior: contain; padding: 16px; }
+[data-detail][aria-current] { font-weight: 600; }   /* la ligne ouverte reste repérable */
+
+@media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
+```
+
+```js
+const panel = document.querySelector('#panel');
+const rows = () => [...document.querySelectorAll('[data-detail]')];   // l'ordre affiché, filtres compris
+const current = () => new URL(location.href).searchParams.get('detail');
+
+function go(id, { replace = false } = {}) {
+  const url = new URL(location.href);
+  id ? url.searchParams.set('detail', id) : url.searchParams.delete('detail');
+  // Une seule entrée d'historique par ouverture : retour ferme, au lieu de remonter chaque élément vu.
+  const opened = !!history.state?.panel || !replace;
+  history[replace ? 'replaceState' : 'pushState']({ panel: !!id && opened }, '', url);
+  render();
+}
+
+function render() {
+  const id = current();
+  const list = rows();
+  const index = list.findIndex((row) => row.dataset.detail === id);
+  for (const row of list) row.ariaCurrent = row.dataset.detail === id ? 'true' : null;
+  if (!id) {
+    if (!panel.open) return;
+    const last = list.find((row) => row.dataset.detail === panel.dataset.id);
+    panel.close();
+    last?.focus();                                                    // POP-04
+    return;
+  }
+  panel.dataset.id = id;
+  panel.querySelector('h2').textContent = list[index]?.textContent ?? id;
+  panel.querySelector('[data-step="-1"]').disabled = index <= 0;
+  panel.querySelector('[data-step="1"]').disabled = index < 0 || index === list.length - 1;
+  // Charge ici le contenu dans .panel__body : squelette puis données (recettes 4 et 5).
+  if (!panel.open) { panel.show(); panel.querySelector('h2').focus(); }
+}
+
+const step = (delta) => {
+  const list = rows();
+  const next = list[list.findIndex((row) => row.dataset.detail === current()) + delta];
+  if (next) go(next.dataset.detail, { replace: true });
+};
+// Ouvert par un clic : on revient en arrière. Ouvert par un lien partagé : on retire l'élément de l'URL.
+const close = () => (history.state?.panel ? history.back() : go(null, { replace: true }));
+
+document.addEventListener('click', (event) => {
+  const row = event.target.closest('[data-detail]');
+  if (row && !event.metaKey && !event.ctrlKey && !event.shiftKey) {   // Cmd + clic ouvre toujours un onglet
+    event.preventDefault();
+    go(row.dataset.detail, { replace: panel.open });                  // panneau ouvert : il change de contenu
+  }
+  const button = event.target.closest('#panel [data-step]');
+  if (button) step(Number(button.dataset.step));
+  if (event.target.closest('#panel [data-close]')) close();
+});
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && panel.open && !event.defaultPrevented) close();
+});
+addEventListener('popstate', render);
+render();                                                             // lien partagé ou rechargement
+```
+
+- **Avec voile**, quand la tâche demande toute l'attention : `showModal()` à la place de `show()`. Le navigateur garde alors le focus à l'intérieur, et Échap émet `cancel` : intercepte-le pour passer par `close()`, sinon l'URL garde l'élément.
+- **Next.js** : une route parallèle avec route interceptée donne le même résultat. Le clic ouvre le panneau, un rechargement ou un lien partagé ouvre la page complète.
+- **Saisie en cours** : `close()` et `step()` vérifient d'abord s'il reste une modification non enregistrée, et proposent d'enregistrer. Le retour du navigateur passe par `render()` : garde un brouillon plutôt que de bloquer.
+- **Onglets** : `role="tablist"` sous l'en-tête, dans la zone fixe. L'onglet actif reste le même quand on passe à l'élément suivant.

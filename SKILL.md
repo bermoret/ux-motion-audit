@@ -1,6 +1,6 @@
 ---
 name: ux-motion-audit
-description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick, Miller, Doherty, Postel et Jakob, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, profondeur, actions de ligne, saisie tolérante, conventions, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
+description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick, Miller, Doherty, Postel et Jakob, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, profondeur, actions de ligne, saisie tolérante, conventions, panneau latéral plutôt que nouvelle page, mise en page compacte, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
 ---
 
 # Audit UX et mouvement d'interface
@@ -196,6 +196,7 @@ Sont des décisions de produit :
 - regrouper des champs, des réglages ou des liens sous des titres (HIC-05) ;
 - ranger des actions de ligne sous « … », ou rétrograder un bouton répété sur chaque ligne (HIC-06) ;
 - déplacer une action dans la page (FIT-02, FIT-05), déplacer un repère ou changer une icône (JAK-01, JAK-02) ;
+- remplacer une page de détail par un panneau, ou l'inverse (DET-01), répartir un détail en onglets (DET-02), resserrer une mise en page (DET-04) ;
 - assouplir une validation tenue par le serveur (FRM-06) ;
 - remplacer une confirmation par une annulation, ou l'inverse (FRM-04) ;
 - arrêter, limiter ou mettre en pause une animation voulue par le produit (boucle signature, décor animé) ;
@@ -541,6 +542,19 @@ Les gens passent leur temps sur d'autres interfaces, et attendent de la tienne q
 | JAK-03 | Ce qui ressemble à un composant connu se comporte comme lui, et de la même façon partout : un texte souligné ou coloré comme un lien est un lien, Entrée valide un formulaire, Échap ferme, le retour du navigateur ramène à l'écran précédent et ferme une vue ouverte par une URL, un même geste ne fait pas deux choses selon l'écran. | M |
 
 JAK-01 déplace des repères et JAK-02 peut changer une icône : ce sont des décisions de produit (étape 5), et la maquette déclarée prime (étape 0). Ajouter un nom accessible est mécanique.
+
+### Q. Détail et densité
+
+Changer de page pour chaque détail fait perdre le fil, et des informations liées trop éloignées obligent l'œil à de grands allers-retours.
+
+| ID | Règle | Gr. |
+|---|---|---|
+| DET-01 | Le détail d'un élément de liste, de tableau ou de tableau de bord s'ouvre dans un panneau latéral, par-dessus la vue, sans la quitter. La pleine page est réservée à ce qui a besoin de la place ou du temps : édition longue, parcours en plusieurs étapes, document, comparaison large, page publique à référencer. Sur mobile, le panneau prend tout l'écran. | M |
+| DET-02 | Le panneau a un en-tête qui reste visible (titre, précédent, suivant, fermer) et un contenu qui défile seul, sans faire défiler la vue derrière. Précédent et suivant parcourent la liste dans son ordre affiché, filtres compris, et sont inactifs aux deux bouts. Des onglets seulement si le détail couvre plusieurs sujets : un sujet unique n'en a pas. | M |
+| DET-03 | Le contexte est gardé : la vue derrière conserve son défilement, ses filtres et sa sélection, et la ligne ouverte y est marquée. Le panneau a son URL : elle se partage, se recharge, et le retour du navigateur ferme le panneau (JAK-03). Un voile, avec le focus gardé à l'intérieur (POP-04), seulement quand la tâche demande toute l'attention. Sans voile, la vue derrière reste utilisable et un clic sur une autre ligne change le contenu du panneau au lieu de le fermer. Une saisie non enregistrée n'est jamais perdue à la fermeture. | M |
+| DET-04 | Les informations liées sont proches : une étiquette touche sa valeur, une action touche ce qu'elle modifie, et l'écart dans un groupe est plus petit que l'écart entre deux groupes. Pas d'étiquette et de valeur poussées aux deux bords d'un écran large, ni de carte pleine largeur pour deux chiffres. Resserrer ne réduit ni les cibles (FIT-03, FIT-06) ni la taille du texte. | m |
+
+DET-01, DET-04 et les onglets de DET-02 changent la structure d'un écran : ce sont des décisions de produit (étape 5), et la maquette déclarée prime (étape 0). Dans un panneau existant, l'en-tête visible, le défilement séparé, le bouton fermer et le retour du navigateur sont mécaniques.
 
 ---
 
