@@ -1,6 +1,6 @@
 ---
 name: ux-motion-audit
-description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick, Miller, Doherty, Postel et Jakob, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, profondeur, actions de ligne, saisie tolérante, conventions, panneau latéral plutôt que nouvelle page, mise en page compacte, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
+description: Audite une interface contre un référentiel chiffré de règles UX et de mouvement, puis implémente les correctifs, les fait relire et ré-audite jusqu'à zéro écart. Couvre cibles tactiles et lois de Fitts, Hick, Miller, Doherty, Postel et Jakob, états de chargement (loader dans le bouton, skeleton pour les sections), courbes et durées de transition, pop-overs, changements d'état, profondeur, actions de ligne, saisie tolérante, conventions, panneau latéral plutôt que nouvelle page, mise en page compacte, tableaux de données, focus, accessibilité et prefers-reduced-motion. À utiliser dès qu'on demande d'auditer, relire, vérifier, contrôler ou passer en revue une interface, un composant, un écran, des animations, des transitions ou des loaders (« check mon UI », « review UX », « est-ce conforme », « audit motion »), avant toute livraison front, et aussi quand on conçoit, code ou corrige une interface et qu'il faut appliquer ces règles, même si le mot « audit » n'est pas prononcé.
 ---
 
 # Audit UX et mouvement d'interface
@@ -197,6 +197,7 @@ Sont des décisions de produit :
 - ranger des actions de ligne sous « … », ou rétrograder un bouton répété sur chaque ligne (HIC-06) ;
 - déplacer une action dans la page (FIT-02, FIT-05), déplacer un repère ou changer une icône (JAK-01, JAK-02) ;
 - remplacer une page de détail par un panneau, ou l'inverse (DET-01), répartir un détail en onglets (DET-02), resserrer une mise en page (DET-04) ;
+- choisir les colonnes affichées d'abord (TAB-01) ou changer ce qui porte une couleur dans un tableau (TAB-05) ;
 - assouplir une validation tenue par le serveur (FRM-06) ;
 - remplacer une confirmation par une annulation, ou l'inverse (FRM-04) ;
 - arrêter, limiter ou mettre en pause une animation voulue par le produit (boucle signature, décor animé) ;
@@ -555,6 +556,20 @@ Changer de page pour chaque détail fait perdre le fil, et des informations lié
 | DET-04 | Les informations liées sont proches : une étiquette touche sa valeur, une action touche ce qu'elle modifie, et l'écart dans un groupe est plus petit que l'écart entre deux groupes. Pas d'étiquette et de valeur poussées aux deux bords d'un écran large, ni de carte pleine largeur pour deux chiffres. Resserrer ne réduit ni les cibles (FIT-03, FIT-06) ni la taille du texte. | m |
 
 DET-01, DET-04 et les onglets de DET-02 changent la structure d'un écran : ce sont des décisions de produit (étape 5), et la maquette déclarée prime (étape 0). Dans un panneau existant, l'en-tête visible, le défilement séparé, le bouton fermer et le retour du navigateur sont mécaniques.
+
+### R. Tableaux de données
+
+Un tableau n'est pas la base de données affichée, c'est la réponse à une question. Écris cette question avant de juger ou de coder le tableau (« qui dois-je relancer ? »).
+
+| ID | Règle | Gr. |
+|---|---|---|
+| TAB-01 | Le tableau montre d'abord les colonnes qui servent à décider, environ 5. Les autres restent accessibles : un bouton « Colonnes », dont le choix est gardé d'une visite à l'autre, et le détail de la ligne (DET-01). Un tableau fait pour comparer ou saisir en masse peut en montrer plus, s'il le justifie. | M |
+| TAB-02 | La première colonne, celle qui nomme la ligne, reste visible au défilement horizontal, et l'en-tête au défilement vertical. Leur fond est opaque. Sur mobile, la colonne figée prend moins de la moitié de l'écran. | M |
+| TAB-03 | La ligne entière ouvre le détail, au clic et au toucher. Au clavier, un vrai lien dans la première cellule fait la même chose. Les boutons et cases de la ligne gardent leur propre action, Cmd ou Ctrl + clic ouvre un onglet, et sélectionner du texte n'ouvre rien. | M |
+| TAB-04 | Les montants et quantités sont alignés à droite, en-tête compris, en chiffres de même largeur (`tabular-nums`) et avec le même nombre de décimales. L'unité est écrite une fois, dans l'en-tête, sauf si la colonne mélange les unités ou les devises. Dates, numéros de référence et téléphones ne sont pas des quantités : ils restent alignés au début. | m |
+| TAB-05 | Seules les lignes qui demandent une action portent une couleur. La couleur ne porte jamais l'information seule : le statut est aussi écrit (WCAG 1.4.1). | m |
+
+TAB-01 et TAB-05 sont des décisions de produit (étape 5), et la maquette déclarée prime (étape 0). TAB-02, TAB-03 et TAB-04 sont mécaniques.
 
 ---
 

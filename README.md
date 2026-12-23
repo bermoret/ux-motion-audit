@@ -17,7 +17,7 @@ Il sert aussi de référentiel quand on conçoit ou code une interface neuve.
 
 ## Le référentiel
 
-105 règles identifiées, en 17 familles :
+110 règles identifiées, en 18 familles :
 
 | Famille | Exemples |
 |---|---|
@@ -38,6 +38,7 @@ Il sert aussi de référentiel quand on conçoit ou code une interface neuve.
 | O. Profondeur | échelle d'ombres et de `z-index`, pas de `box-shadow` animé, perspective pour la 3D |
 | P. Conventions (Jakob) | repères là où on les attend, icônes au sens habituel avec un nom accessible, même composant = même comportement |
 | Q. Détail et densité | panneau latéral plutôt que nouvelle page, en-tête toujours visible, contexte gardé, informations liées proches |
+| R. Tableaux de données | environ 5 colonnes d'abord, première colonne figée, ligne cliquable, chiffres à droite, couleur réservée à ce qui demande une action |
 
 Le détail est dans [`SKILL.md`](SKILL.md).
 
@@ -137,6 +138,7 @@ Courbes : entrée `cubic-bezier(.22,1,.36,1)`, déplacement `cubic-bezier(.65,0,
 - Lois de Fitts, de Hick, de Miller, de Postel et de Jakob, seuil de Doherty : <https://lawsofux.com/>
 - Les douze principes d'animation : Frank Thomas et Ollie Johnston, *The Illusion of Life*, 1981.
 - Nom, rôle et valeur des composants, WCAG 4.1.2 : <https://www.w3.org/WAI/WCAG22/Understanding/name-role-value.html>
+- Couleur et information, WCAG 1.4.1 : <https://www.w3.org/WAI/WCAG22/Understanding/use-of-color.html>
 
 ## Licence
 

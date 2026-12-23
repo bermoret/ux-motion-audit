@@ -27,6 +27,7 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 21. Profondeur : élévation, soulèvement, retournement (PRO-01 à PRO-03, MVT-03)
 22. Contenu qui suit, mouvement secondaire, états déclarés (MVT-04, FOC-04, MVT-05)
 23. Panneau de détail (DET-01 à DET-03, POP-04, JAK-03)
+24. Tableau de données (TAB-01 à TAB-05)
 
 ---
 
@@ -1149,3 +1150,92 @@ render();                                                             // lien pa
 - **Next.js** : une route parallèle avec route interceptée donne le même résultat. Le clic ouvre le panneau, un rechargement ou un lien partagé ouvre la page complète.
 - **Saisie en cours** : `close()` et `step()` vérifient d'abord s'il reste une modification non enregistrée, et proposent d'enregistrer. Le retour du navigateur passe par `render()` : garde un brouillon plutôt que de bloquer.
 - **Onglets** : `role="tablist"` sous l'en-tête, dans la zone fixe. L'onglet actif reste le même quand on passe à l'élément suivant.
+
+## 24. Tableau de données
+
+La question d'abord : « qui dois-je relancer ? ». Client, montant, échéance, statut et responsable y répondent. Le reste est derrière « Colonnes » et dans le panneau de détail (recette 23).
+
+```html
+<button type="button" popovertarget="cols">Colonnes</button>
+<fieldset id="cols" popover><legend>Colonnes affichées</legend></fieldset>
+
+<div class="table-scroll" role="region" aria-labelledby="t-title" tabindex="0">
+  <table class="data" data-key="factures">
+    <caption id="t-title">Factures à relancer</caption>
+    <thead>
+      <tr>
+        <th scope="col" data-col="client">Client</th>
+        <th scope="col" data-col="montant" class="num">Montant (CHF)</th>
+        <th scope="col" data-col="echeance">Échéance</th>
+        <th scope="col" data-col="statut">Statut</th>
+        <th scope="col" data-col="responsable">Responsable</th>
+        <th scope="col" data-col="reference" data-optional>Référence</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr data-late>
+        <th scope="row"><a href="?detail=f1" data-detail="f1">Atelier Exemple</a></th>
+        <td class="num">12’480.00</td><td>12.11.2026</td><td>En retard</td><td>Camille</td><td>F-001</td>
+      </tr>
+      <tr>
+        <th scope="row"><a href="?detail=f2" data-detail="f2">Studio Modèle</a></th>
+        <td class="num">950.50</td><td>15.01.2027</td><td>À venir</td><td>Sacha</td><td>F-002</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+```
+
+```css
+.table-scroll { overflow: auto; max-block-size: 80dvh; }
+.data { border-collapse: separate; border-spacing: 0; inline-size: 100%; }   /* collapse perd les bordures des cellules figées */
+.data th, .data td { padding: 12px 16px; text-align: start; white-space: nowrap; background: var(--surface, Canvas); }
+.data thead th { position: sticky; inset-block-start: 0; z-index: 1; }
+.data tr > :first-child { position: sticky; inset-inline-start: 0; max-inline-size: 45vw; overflow: hidden; text-overflow: ellipsis; }
+.data thead tr > :first-child { z-index: 2; }                                /* le coin passe devant les deux */
+.data .num { text-align: end; font-variant-numeric: tabular-nums; }
+.data [data-late] > * { background: var(--surface-late, #fdecea); }          /* fond opaque : la cellule figée recouvre */
+.data tbody tr { cursor: pointer; }
+.data tbody tr:focus-within > * { box-shadow: inset 0 -2px currentColor; }
+```
+
+```js
+const table = document.querySelector('.data');
+
+// Colonnes : le choix est gardé pour la prochaine visite
+const heads = [...table.tHead.rows[0].cells];
+const storeKey = `colonnes:${table.dataset.key}`;
+const read = () => { try { return JSON.parse(localStorage.getItem(storeKey)); } catch { return null; } };
+const shown = new Set(read() ?? heads.filter((h) => !('optional' in h.dataset)).map((h) => h.dataset.col));
+function showColumns() {
+  heads.forEach((head, i) => {
+    const visible = i === 0 || shown.has(head.dataset.col);                  // la première ne se masque pas
+    for (const row of table.rows) row.cells[i].hidden = !visible;
+  });
+}
+heads.slice(1).forEach((head) => {
+  const label = document.createElement('label');
+  const box = Object.assign(document.createElement('input'), { type: 'checkbox', checked: shown.has(head.dataset.col) });
+  box.addEventListener('change', () => {
+    shown[box.checked ? 'add' : 'delete'](head.dataset.col);
+    try { localStorage.setItem(storeKey, JSON.stringify([...shown])); } catch {}
+    showColumns();
+  });
+  label.append(box, ` ${head.textContent}`);
+  document.querySelector('#cols').append(label);
+});
+showColumns();
+
+// Ligne entière cliquable : le clic est rendu au lien, qui reste le seul arrêt au clavier
+table.tBodies[0].addEventListener('click', (event) => {
+  if (event.target.closest('a, button, input, select, label, [role="menu"]')) return;
+  if (String(getSelection())) return;                                        // la personne copie un texte
+  const link = event.target.closest('tr')?.querySelector('a[href]');
+  link?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey }));
+});
+```
+
+- Les nombres passent par un seul format : `new Intl.NumberFormat('fr-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })`. L'unité est dans l'en-tête.
+- `tabindex="0"` sur le conteneur : sans lui, une personne au clavier ne peut pas faire défiler le tableau.
+- Une colonne masquée qui filtre ou trie encore le tableau le dit : garde le filtre visible au-dessus.
+- Sur mobile, au-delà de 3 colonnes, une liste de cartes se lit souvent mieux : nom et montant sur la première ligne, statut dessous.
