@@ -47,7 +47,7 @@ REFERENCE_CURVES = {
 
 # (identifiant, titre, règles concernées, motifs)
 CATEGORIES: list[tuple[str, str, str, list[str]]] = [
-    ("alertes", "Écarts quasi certains (à confirmer à la source)", "RES-01, ETA-01, TRA-08, TRA-09, ACC-03, ACC-08, POP-02, CHG-03", [
+    ("alertes", "Écarts quasi certains (à confirmer à la source)", "RES-01, ETA-01, TRA-08, TRA-09, ACC-03, ACC-08, POP-02, CHG-03, FRM-08, NAV-01, NAV-05", [
         r"type\s*:\s*[\"']spring[\"']",
         r"\bmode\s*=\s*[\"'{]\s*[\"']?wait\b",
         r"transition\s*:\s*all\b|transition-property\s*:\s*all\b|(?<![\w-])transition-all\b",
@@ -58,6 +58,10 @@ CATEGORIES: list[tuple[str, str, str, list[str]]] = [
         r"(?<![\w-])animate-(?:bounce|ping)\b",
         r"<\s*button\b[^>]*\bdisabled\s*=\s*\{[^}]*(?:[Ll]oading|[Pp]ending|[Ss]ubmitting)",
         r"<\s*Button\b[^>]*\bdisabled\s*=\s*\{[^}]*(?:[Ll]oading|[Pp]ending|[Ss]ubmitting)",
+        # Collage refusé (FRM-08), défilement détourné (NAV-05), lien sans adresse (NAV-01).
+        r"\bonPaste\s*=\s*\{[^}]*preventDefault|addEventListener\(\s*[\"']paste[\"'][^)]*preventDefault",
+        r"addEventListener\(\s*[\"'](?:wheel|touchmove)[\"'][^)]*passive\s*:\s*false",
+        r"<\s*a\b[^>]*\bhref\s*=\s*[\"'](?:#|javascript:[^\"']*)[\"']",
     ]),
     ("transitions", "Transitions déclarées", "TRA, POP, ETA, FRQ", [
         r"\btransition(?:-duration|-timing-function|-property|-delay|-behavior)?\s*:",
@@ -207,6 +211,39 @@ CATEGORIES: list[tuple[str, str, str, list[str]]] = [
         r"@media[^{]*\(\s*(?:hover|pointer|any-hover|any-pointer)\s*:",
         r"safe-area-inset|touch-action",
     ]),
+    ("navigation", "Navigation, adresse et historique", "NAV-01 à NAV-05, DET-03, JAK-03", [
+        # Navigation par programme : un lien suffirait-il ?
+        r"\b(?:router|navigation|history)\.(?:push|replace|navigate)\s*\(|\bnavigate\s*\(\s*[\"'`/]|\bredirect\s*\(",
+        r"(?:window\.|document\.)?location(?:\.href)?\s*=(?!=)|location\.(?:assign|replace)\s*\(",
+        r"<\s*(?:div|span|li|tr|td|p|img|svg)\b[^>]*\bon(?:Click|click)\s*=|<\s*(?:div|span|li|tr|td)\b[^>]*@click",
+        # État lu ou écrit dans l'adresse.
+        r"\buse(?:SearchParams|QueryState|QueryStates|Params|Pathname)\b|\bsearchParams\b|\bURLSearchParams\b",
+        r"history\.(?:pushState|replaceState)\s*\(|\bpopstate\b|\bscrollRestoration\b",
+        # Où suis-je : page courante, titre du document.
+        r"\baria-current\b|\bariaCurrent\b",
+        r"<\s*title\b|\bdocument\.title\b|\bgenerateMetadata\b|\bmetadata\s*(?::\s*Metadata\s*)?=|\buseHead\b|<\s*Helmet\b",
+        # Défilement : lissage, écouteurs, ancres sous un en-tête collant, saisie non enregistrée.
+        r"scroll-behavior\s*:\s*smooth|behavior\s*:\s*[\"']smooth[\"']|(?<![\w-])scroll-smooth\b",
+        r"\bon(?:Wheel|TouchMove)\s*=|addEventListener\(\s*[\"'](?:wheel|touchmove|scroll)[\"']|scroll-snap-type|(?<![\w-])snap-(?:x|y|mandatory)\b",
+        r"scroll-margin|scroll-padding|(?<![\w-])scroll-m[tby]?-|(?<![\w-])scroll-p[tby]?-",
+        r"\bbeforeunload\b|\buseBlocker\b|\bonBeforeUnload\b",
+    ]),
+    ("gestes", "Glisser, coller, défilement retenu, infobulles", "ACC-10, FRM-08, POP-05, POP-06, POP-07", [
+        r"\bdraggable\b|\bonDrag(?:Start|End|Over)?\s*=|@dnd-kit|react-dnd|react-beautiful-dnd|\buse(?:Draggable|Sortable|Drag)\b|\bSortable\b",
+        r"type\s*=\s*[\"']range[\"']|role\s*=\s*[\"'](?:slider|separator)[\"']|<\s*Slider\b|\bonPointerMove\s*=|\bsetPointerCapture\b",
+        r"\bonPaste\s*=|addEventListener\(\s*[\"']paste[\"']|\bautoComplete\s*=|\bautocomplete\s*=",
+        r"overscroll-behavior|(?<![\w-])overscroll-(?:contain|none|auto)\b",
+        r"<\s*Tooltip\w*\b|role\s*=\s*[\"']tooltip[\"']|\b(?:delayDuration|skipDelayDuration|openDelay|closeDelay)\b",
+        r"\b(?:flip|shift|autoPlacement|collisionPadding|avoidCollisions|position-try|anchor-name)\b",
+    ]),
+    ("envoi", "Envoi de formulaire et erreurs", "FRM-07, FRM-09, FRM-10, FRM-11", [
+        r"<\s*form\b|<\s*Form\b|\bonSubmit\s*=|\baction\s*=\s*\{|\buseActionState\b|\buseFormState\b",
+        r"type\s*=\s*[\"']submit[\"']",
+        r"\baria-invalid\b|\baria-describedby\b|\baria-errormessage\b|\bariaInvalid\b",
+        r"\.focus\s*\(|\bsetFocus\s*\(|\bshouldFocusError\b|\bscrollIntoView\s*\(",
+        r"<\s*(?:button|Button)\b[^>]*\bdisabled\s*=\s*\{\s*!|<\s*(?:button|Button)\b[^>]*\bdisabled\s*=\s*\{[^}]*(?:[Ii]s[Vv]alid|[Ii]nvalid|[Dd]irty|[Ee]mpty|\.length)",
+        r"\(\s*(?:e|event)\.(?:metaKey|ctrlKey)\b[^)]*\)|\b(?:metaKey|ctrlKey)\b[^\n]*Enter|Enter[^\n]*\b(?:metaKey|ctrlKey)\b",
+    ]),
     ("tokens", "Tokens de mouvement", "TRA-10", [
         r"--(?:motion|ux|duration|ease|easing|transition|anim)[\w-]*\s*:",
         r"var\(\s*--(?:motion|ux|duration|ease|easing|transition|anim)[\w-]*",
@@ -240,6 +277,10 @@ ABSENCE_PATTERNS = [
     (r"(?i)--(?:shadow|elevation|z)[\w-]*\s*:|\b(?:box-?shadows?|shadows?|elevation|z-?index)\s*:\s*[\{\[]"
      r"|(?<![\w:-])shadow-(?:xs|sm|md|lg|xl|2xl)(?![\w-])|(?<![\w:-])z-\d+(?![\w-])",
      "Aucune échelle d'ombres ni de z-index (ni tokens, ni échelle d'un framework)", "PRO-01"),
+    (r"overscroll-behavior|(?<![\w-])overscroll-(?:contain|none)\b", "Aucun overscroll-behavior (couches qui défilent à vérifier)", "POP-05"),
+    (r"aria-current|ariaCurrent", "Aucun aria-current (page courante à vérifier)", "NAV-04"),
+    (r"aria-invalid|aria-errormessage|ariaInvalid", "Aucun aria-invalid (erreurs de champ à vérifier)", "FRM-07"),
+    (r"(?i)<\s*main\b|role\s*=\s*[\"']main[\"']", "Aucun <main> (structure de page à vérifier)", "ACC-11"),
 ]
 
 TIME_CONTEXT = re.compile(

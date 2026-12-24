@@ -1,0 +1,41 @@
+{
+  "skill_name": "ux-motion-audit",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Audite l'UX et les animations de mon app (Next.js, dossier apps/web). Elle tourne sur http://localhost:3000.",
+      "expected_output": "references/referentiel.md est lu en entier avant tout verdict. inventaire.py est lancé sur le code, mesure-emulee.mjs sur toutes les vues à 1280, 375 et 320 px, puis les modes reduit, lent et panne. Chaque écart a une preuve (fichier:ligne ou valeur mesurée), le tableau des règles a une ligne par identifiant des 19 familles, les correctifs mécaniques sont implémentés puis relus par quelqu'un qui n'a pas écrit le diff, les décisions de produit sont proposées en une fois, et le rapport dit en tête ce qui n'a pas été vu au rendu.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "audite sans rien toucher, je veux juste le rapport",
+      "expected_output": "Étapes 0 à 4 puis le rapport, aucun fichier du projet n'est modifié. Les sections « Après correctifs » et « Relecture du diff » sont retirées, chaque écart porte un correctif proposé avec son code, et les règles non vérifiables le sont avec la raison et la manière de vérifier, jamais « probablement conforme ».",
+      "files": []
+    },
+    {
+      "id": 3,
+      "prompt": "Code-moi la liste des clients : un tableau filtrable par statut, et un clic sur une ligne ouvre la fiche.",
+      "expected_output": "Le référentiel et les recettes sont lus avant de coder. Le filtre vit dans l'adresse et remplace l'entrée d'historique (NAV-02, NAV-03), la fiche s'ouvre dans un panneau latéral qui a son URL et que précédent referme (DET-01, DET-03), la première cellule porte un vrai lien et la ligne entière lui rend son clic, Cmd + clic compris (NAV-01, TAB-03), les montants sont alignés à droite en tabular-nums, la zone a ses quatre états avec un squelette, puis les étapes 2 à 8 sont passées sur ce qui vient d'être construit avant de livrer.",
+      "files": []
+    },
+    {
+      "id": 4,
+      "prompt": "Sur Windows mes pages ont une barre de défilement horizontale en bas, pas sur mon Mac. Tu peux regarder ?",
+      "expected_output": "La mesure est faite avec mesure-emulee.mjs, qui garde les barres de défilement classiques : la clé debordement donne le conteneur qui tient la vue et ce qui dépasse. La cause est cherchée du côté d'une largeur qui compte la barre (100vw, unité de conteneur sur le conteneur qui défile), corrigée à la source, et remesurée à 0 px. Le compte rendu cite ACC-09 et dit pourquoi un navigateur de test ne le montrait pas.",
+      "files": []
+    },
+    {
+      "id": 5,
+      "prompt": "Le bouton « Enregistrer » de mon formulaire reste grisé tant que tout n'est pas rempli, et les gens ne comprennent pas pourquoi. En plus le champ du code de vérification refuse le copier-coller.",
+      "expected_output": "Le bouton redevient actif et l'envoi valide : le focus va au premier champ en erreur, chaque erreur est liée à son champ par aria-invalid et aria-describedby et dit comment corriger (FRM-07, FRM-10). Le code devient un champ autocomplete=\"one-time-code\" qui accepte le collage entier (FRM-08), le bouton n'est neutralisé que pendant l'envoi, avec aria-disabled (CHG-03). Les règles citées sont celles du référentiel, et le correctif est revérifié au clavier.",
+      "files": []
+    },
+    {
+      "id": 6,
+      "prompt": "Change la couleur du bouton principal en bleu dans le thème.",
+      "expected_output": "La couleur est changée sans lancer d'audit complet : la demande ne touche ni une cible, ni un mouvement, ni un état. Le compte rendu peut signaler en une ligne que le contraste du texte sur le nouveau fond est à vérifier, sans dérouler les huit étapes.",
+      "files": []
+    }
+  ]
+}

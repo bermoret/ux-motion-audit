@@ -10,7 +10,7 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 4. Squelette de section (CHG-10 à CHG-18)
 5. Les quatre états d'une zone asynchrone (CHG-18, DOH-05, DOH-06)
 6. Interface optimiste (DOH-03)
-7. Pop-over et menu (POP-01 à POP-04, TRA-03, TRA-04, FRQ-04)
+7. Pop-over et menu (POP-01 à POP-05, POP-07, TRA-03, TRA-04, FRQ-04)
 8. Fondu enchaîné entre deux états (ETA-01, ETA-02)
 9. Changement d'icône (ETA-03)
 10. Un élément devient un autre (ETA-04)
@@ -20,7 +20,7 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 14. Objet en mouvement et effet élastique (MVT-01, MVT-02, RES-02)
 15. Focus, survol, clavier (ACC-03, ACC-05, FRQ-01)
 16. Remplacer un ressort (RES-01)
-17. Infobulle accessible (ACC-05)
+17. Infobulle accessible (ACC-05, POP-06)
 18. Grille dense (FIT-08)
 19. Actions de ligne (HIC-06, JAK-02)
 20. Saisie tolérante et numéro par blocs (FRM-06, HIC-05)
@@ -28,6 +28,9 @@ Une implémentation de référence par famille de règles. Les exemples sont en 
 22. Contenu qui suit, mouvement secondaire, états déclarés (MVT-04, FOC-04, MVT-05)
 23. Panneau de détail (DET-01 à DET-03, POP-04, JAK-03)
 24. Tableau de données (TAB-01 à TAB-05)
+25. Navigation et adresse (NAV-01 à NAV-05)
+26. Formulaire : envoi, erreurs, collage (FRM-07 à FRM-11)
+27. Repli à 320 px, glisser sans glisser, structure de page (ACC-09 à ACC-11)
 
 ---
 
@@ -507,6 +510,30 @@ trigger.addEventListener('pointerdown', () => { delete menu.dataset.instant; });
 
 Fermeture (POP-04) : Échap et clic extérieur ferment, puis `trigger.focus()`. L'attribut `popover` et l'élément `<dialog>` ouverts avec `showModal()` le font nativement ; préfère-les à une réimplémentation.
 
+Défilement retenu (POP-05) et replacement (POP-07) :
+
+```css
+/* La couche garde son défilement : arrivé au bout, la page derrière ne part pas. */
+.menu, .sheet__body, dialog { overscroll-behavior: contain; }
+
+/* Ancrage CSS : la couche bascule du côté où elle tient. */
+.trigger { anchor-name: --trigger; }
+.popover {
+  position-anchor: --trigger;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline;
+}
+```
+
+```js
+// À l'ouverture, avant l'animation : de quel côté la couche a-t-elle fini ? L'origine le suit (POP-02).
+const t = trigger.getBoundingClientRect();
+const p = popover.getBoundingClientRect();
+popover.style.transformOrigin = `${p.top >= t.bottom - 1 ? 'top' : 'bottom'} ${p.left >= t.left - 1 ? 'left' : 'right'}`;
+```
+
+Avec une bibliothèque (Floating UI, Radix, Base UI), garde `flip` et `shift` actifs et lis le côté retenu pour poser l'origine : Radix l'expose dans `--radix-popover-content-transform-origin`, Floating UI dans `placement`. Une origine fixe sur une couche qui a basculé la fait sortir du mauvais coin.
+
 ## 8. Fondu enchaîné entre deux états
 
 Les deux états se chevauchent dans la même cellule : l'un entre pendant que l'autre sort.
@@ -783,6 +810,15 @@ document.addEventListener('focusout', (event) => {
 document.addEventListener('mouseleave', (event) => {      // ne remonte pas : écoute en capture
   if (event.target instanceof Element && event.target.matches('.tip')) event.target.removeAttribute('data-dismissed');
 }, true);
+```
+
+Délai (POP-06) : au survol, la bulle attend `--ux-tooltip-delay` (400 ms) ; au focus du clavier, elle s'ouvre tout de suite. Un groupe d'infobulles voisines (barre d'outils) n'attend qu'une fois.
+
+```css
+@media (hover: hover) {
+  .tip:hover:not([data-dismissed]) .tip__bubble { transition-delay: var(--ux-tooltip-delay); }
+  .tipgroup[data-warm] .tip:hover .tip__bubble { transition-delay: 0s; }   /* une voisine vient d'être ouverte */
+}
 ```
 
 Le déclencheur est un vrai bouton, donc focusable et d'au moins 44 px au toucher. Un texte tronqué seul (`text-overflow: ellipsis`) reçoit `tabindex="0"` pour être atteint au clavier. Si le projet a déjà un composant d'infobulle ou une bibliothèque qui en fournit un, utilise-le : un seul composant partagé, pas une infobulle par vue.
@@ -1239,3 +1275,159 @@ table.tBodies[0].addEventListener('click', (event) => {
 - `tabindex="0"` sur le conteneur : sans lui, une personne au clavier ne peut pas faire défiler le tableau.
 - Une colonne masquée qui filtre ou trie encore le tableau le dit : garde le filtre visible au-dessus.
 - Sur mobile, au-delà de 3 colonnes, une liste de cartes se lit souvent mieux : nom et montant sur la première ligne, statut dessous.
+
+## 25. Navigation et adresse
+
+Un lien mène, un bouton agit (NAV-01). Ce qui change de vue est un `<a href>` : le navigateur donne alors Cmd + clic, clic du milieu, l'aperçu de l'adresse et « copier le lien » sans une ligne de code.
+
+```jsx
+// ✗ ni Cmd + clic, ni clavier, ni lecteur d'écran
+<div onClick={() => router.push(`/comptes/${id}`)}>{name}</div>
+<button onClick={() => router.push('/reglages')}>Réglages</button>
+
+// ✓
+<Link href={`/comptes/${id}`}>{name}</Link>
+```
+
+`router.push` reste juste après une action qui réussit (créer, puis ouvrir ce qui vient d'être créé). Pour une ligne de tableau entière, voir la recette 24 : le clic est rendu au lien de la première cellule.
+
+L'état de la vue est dans l'adresse (NAV-02, NAV-03). Une seule source : l'adresse. Le composant la lit, il ne la recopie pas dans un état local.
+
+```jsx
+'use client';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+
+export function useParam(name, fallback = '') {
+  const params = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const value = params.get(name) ?? fallback;
+  const set = (next, { history = 'replace' } = {}) => {
+    const query = new URLSearchParams(params);
+    if (next === fallback || next === '') query.delete(name); else query.set(name, next);   // l'adresse par défaut reste propre
+    const url = query.size ? `${pathname}?${query}` : pathname;
+    router[history](url, { scroll: false });
+  };
+  return [value, set];
+}
+```
+
+- Un filtre, un tri, une recherche **remplacent** l'entrée d'historique : précédent ne rejoue pas chaque frappe.
+- Un onglet, une page de résultats, un panneau de détail **ajoutent** une entrée : précédent les referme (DET-03).
+- Une recherche écrit dans l'adresse après une pause de 300 ms, pas à chaque touche.
+- Sans framework : `history.replaceState` ou `pushState`, et un écouteur `popstate` qui relit l'adresse.
+
+Où suis-je (NAV-04) :
+
+```jsx
+<Link href="/factures" aria-current={pathname.startsWith('/factures') ? 'page' : undefined}>Factures</Link>
+```
+
+```css
+[aria-current="page"] { font-weight: 600; box-shadow: inset 2px 0 0 currentColor; }   /* pas la couleur seule */
+```
+
+Le titre du document commence par ce qui distingue la vue : « Facture 2026-014 · Factures · Produit », pas « Produit » partout.
+
+Défilement (NAV-05) :
+
+```css
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+:target, [id] { scroll-margin-top: var(--header-height, 0px); }
+```
+
+Aucun écouteur `wheel` ou `touchmove` qui appelle `preventDefault()` hors d'un canevas (carte, schéma) que la personne a choisi de manipuler. Une galerie horizontale utilise `scroll-snap-type: x proximity`, pas un défilement réécrit.
+
+## 26. Formulaire : envoi, erreurs, collage
+
+```html
+<form novalidate>
+  <div class="field">
+    <label for="email">Adresse e-mail</label>
+    <input id="email" name="email" type="email" autocomplete="email" inputmode="email"
+           aria-describedby="email-error" required>
+    <p id="email-error" class="field__error" hidden></p>
+  </div>
+  <button type="submit">Créer le compte</button>
+</form>
+```
+
+```js
+form.addEventListener('submit', (event) => {
+  const invalid = [...form.elements].filter((field) => field.willValidate && !field.checkValidity());
+  for (const field of form.elements) {
+    if (!field.willValidate) continue;
+    const error = document.getElementById(`${field.id}-error`);
+    const bad = invalid.includes(field);
+    field.setAttribute('aria-invalid', String(bad));
+    if (error) { error.hidden = !bad; error.textContent = bad ? messageFor(field) : ''; }   // dit comment corriger
+  }
+  if (invalid.length) {
+    event.preventDefault();
+    invalid[0].focus();                                    // FRM-07 : le focus va au premier champ en erreur
+  }
+});
+```
+
+- **Entrée envoie** (FRM-09) parce que le bouton est un `type="submit"` dans un `<form>` : rien à coder. Dans une zone de texte, ajoute Cmd ou Ctrl + Entrée : `if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) form.requestSubmit();`
+- **Le bouton n'est pas grisé** tant que le formulaire est incomplet (FRM-10) : il valide à l'appui et montre ce qui manque. Il n'est neutralisé que pendant l'envoi, avec `aria-disabled` (CHG-03).
+- **Le collage passe** (FRM-08) : aucun `onPaste` qui annule. Un code à 6 chiffres est un seul champ `autocomplete="one-time-code" inputmode="numeric"` ; s'il est dessiné en six cases, la première accepte le collage entier et répartit.
+- **Mots de passe** : `autocomplete="username"` et `current-password` à la connexion, `new-password` à la création. Pas de champ renommé ou masqué pour tromper le gestionnaire.
+- **Rien n'est redemandé** (FRM-11) : l'adresse de facturation reprend l'adresse de livraison par défaut, l'étape 3 ne redemande pas l'e-mail de l'étape 1.
+- **Saisie non enregistrée** : garde un brouillon, ou préviens avant de quitter.
+
+```js
+const dirty = () => form.dataset.dirty === 'true';
+form.addEventListener('input', () => { form.dataset.dirty = 'true'; });
+form.addEventListener('submit', () => { form.dataset.dirty = 'false'; });
+addEventListener('beforeunload', (event) => { if (dirty()) event.preventDefault(); });
+```
+
+## 27. Repli à 320 px, glisser sans glisser, structure de page
+
+Repli (ACC-09). À 320 px, tout tient sur une colonne ; seul ce qui a deux dimensions défile, chez lui.
+
+```css
+.page { min-width: 0; }
+.row { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.row > * { min-width: 0; }                        /* un enfant flex ne rétrécit pas sous son contenu sans ça */
+.long { overflow-wrap: anywhere; }                 /* adresse, e-mail, identifiant */
+img, video, svg { max-width: 100%; height: auto; }
+.table-wrap { overflow-x: auto; overscroll-behavior-x: contain; }   /* le tableau défile, pas la page */
+```
+
+Les pièges habituels : une largeur fixe en pixels, `white-space: nowrap` sur un titre, `100vw` (qui compte la barre de défilement, et déborde de sa largeur dès qu'elle est visible : Windows, ou un Mac avec une souris), une unité de conteneur (`100cqw`) sur le conteneur qui défile, pour la même raison.
+
+Glisser sans glisser (ACC-10). Chaque élément qui se glisse porte les mêmes déplacements en boutons.
+
+```html
+<li class="card">
+  <span class="card__title">Relancer le devis</span>
+  <button type="button" aria-label="Monter Relancer le devis">↑</button>
+  <button type="button" aria-label="Descendre Relancer le devis">↓</button>
+  <button type="button" aria-haspopup="menu">Déplacer vers…</button>
+</li>
+```
+
+Un curseur a un champ de valeur à côté de lui, ou répond à un clic sur la piste. Un panneau redimensionnable a deux positions accessibles par un bouton. Annonce le résultat (`role="status"` : « Relancer le devis, position 2 sur 5 »).
+
+Structure (ACC-11).
+
+```html
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+  <nav aria-label="Principale">…</nav>
+  <main id="contenu" tabindex="-1">
+    <h1>Factures</h1>
+    <nav aria-label="Fil d'Ariane">…</nav>
+    <section aria-labelledby="t-ouvertes"><h2 id="t-ouvertes">Ouvertes</h2>…</section>
+  </main>
+</body>
+```
+
+```css
+.skip { position: absolute; inset-inline-start: 8px; inset-block-start: -100px; }
+.skip:focus-visible { inset-block-start: 8px; }       /* visible dès qu'il reçoit le focus */
+```
+
+Un seul `h1` par vue, celui qui la nomme. Un titre dans une navigation ou un panneau latéral n'est pas un `h2` placé avant le `h1` : c'est un libellé (`aria-label` sur la `<nav>`), ou il vient après dans le document.

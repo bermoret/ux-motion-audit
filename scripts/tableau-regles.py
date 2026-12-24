@@ -33,13 +33,22 @@ COLUMNS = {
 
 
 def referentiel():
-    """Les identifiants de règle, dans l'ordre du SKILL.md voisin."""
-    skill = Path(__file__).resolve().parent.parent / "SKILL.md"
+    """Les identifiants de règle, dans l'ordre de `references/referentiel.md`.
+
+    Un skill d'avant le déplacement du référentiel les tient dans son SKILL.md : on y revient
+    si le fichier de référence manque.
+    """
+    racine = Path(__file__).resolve().parent.parent
     ids = []
-    for line in skill.read_text(encoding="utf-8").splitlines():
-        match = re.match(r"\|\s*([A-Z]{3}-\d{2})\s*\|", line)
-        if match and match.group(1) not in ids:
-            ids.append(match.group(1))
+    for source in (racine / "references" / "referentiel.md", racine / "SKILL.md"):
+        if not source.exists():
+            continue
+        for line in source.read_text(encoding="utf-8").splitlines():
+            match = re.match(r"\|\s*([A-Z]{3}-\d{2})\s*\|", line)
+            if match and match.group(1) not in ids:
+                ids.append(match.group(1))
+        if ids:
+            break
     return ids
 
 
